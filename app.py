@@ -2,23 +2,35 @@
 
 Owned by Devanshi.
 Run with: streamlit run app.py
-Features 3 interactive pages:
-  1. Overview: stats, interactive Altair graphs (Active vs. Taken Down, Priority Bands, Sources).
-  2. Leads: filterable, sortable list with multi-parameter search (Band, Review, Operational Status).
+Features 4 interactive pages:
+  1. Overview: stats, interactive Altair graphs (Active vs. Taken Down, Priority Bands, Sources, STIX Export).
+  2. Leads: filterable, sortable list with multi-parameter search (Band, Review, Operational Status, STIX & CSV Export).
   3. Lead Detail: score breakdown, context snippets, review & operational status update buttons.
+  4. Threat Network Graph: interactive cross-web entity-relationship knowledge graph (force-directed canvas).
 Addresses are masked by default (first 8 chars + ...) with a toggle for team review.
 """
 from __future__ import annotations
 
 import io
+import json
 import os
 import sqlite3
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-import altair as alt
-import pandas as pd
-import streamlit as st
+# Ensure src is on sys.path
+SRC_DIR = Path(__file__).resolve().parent / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+import altair as alt  # noqa: E402
+import pandas as pd  # noqa: E402
+import streamlit as st  # noqa: E402
+import streamlit.components.v1 as components  # noqa: E402
+
+from st.graph import build_graph_data, render_interactive_network_html  # noqa: E402
+from st.stix import generate_stix_bundle  # noqa: E402
 
 st.set_page_config(
     page_title="SurfaceTrace-IN Dashboard",
@@ -77,7 +89,7 @@ show_full_onion = st.sidebar.toggle("Show Full .onion Addresses (Team Only)", va
 
 page = st.sidebar.radio(
     "Navigation",
-    ["1. Overview", "2. Leads", "3. Lead Detail"],
+    ["1. Overview", "2. Leads", "3. Lead Detail", "4. Threat Network Graph"],
 )
 
 st.sidebar.markdown("---")
@@ -149,44 +161,49 @@ if page == "1. Overview":
             {"Status": "Taken Down", "Count": down_cnt},
             {"Status": "Seized", "Count": seized_cnt},
         ])
-        total_inf = max(1, df_donut["Count"].sum())
-        df_donut["Percentage"] = (df_donut["Count"] / total_inf * 100).round(1).astype(str) + "%"
+        df_donut = df_donut[df_donut["Count"] > 0]
 
-        donut_chart = (
-            alt.Chart(df_donut)
-            .mark_arc(innerRadius=65, stroke="#0F172A", strokeWidth=2)
-            .encode(
-                theta=alt.Theta(field="Count", type="quantitative"),
-                color=alt.Color(
-                    field="Status",
-                    type="nominal",
-                    scale=alt.Scale(
-                        domain=["Active", "Taken Down", "Seized"],
-                        range=["#10B981", "#EF4444", "#F59E0B"],
+        if not df_donut.empty:
+            total_stat = df_donut["Count"].sum()
+            df_donut["Percentage"] = (df_donut["Count"] / total_stat * 100).round(1).astype(str) + "%"
+
+            donut_chart = (
+                alt.Chart(df_donut)
+                .mark_arc(innerRadius=65, stroke="#1E293B", strokeWidth=2)
+                .encode(
+                    theta=alt.Theta(field="Count", type="quantitative"),
+                    color=alt.Color(
+                        field="Status",
+                        type="nominal",
+                        scale=alt.Scale(
+                            domain=["Active", "Taken Down", "Seized"],
+                            range=["#10B981", "#EF4444", "#F59E0B"],
+                        ),
+                        legend=alt.Legend(title="Operational Status", orient="bottom"),
                     ),
-                    legend=alt.Legend(title="Status", orient="bottom"),
-                ),
-                tooltip=["Status", "Count", "Percentage"],
+                    tooltip=["Status", "Count", "Percentage"],
+                )
+                .properties(height=320)
             )
-            .properties(height=320)
-        )
-        st.altair_chart(donut_chart, use_container_width=True)
+            st.altair_chart(donut_chart, use_container_width=True)
+        else:
+            st.info("No leads available.")
 
     with g_col2:
-        st.markdown("##### 📊 Status Across Threat Priority Bands")
+        st.markdown("##### 📊 Operational Status by Priority Band")
         try:
-            cur.execute("SELECT band, operational_status, COUNT(*) as cnt FROM leads GROUP BY band, operational_status")
-            band_op_rows = cur.fetchall()
+            cur.execute("""
+                SELECT band, operational_status, COUNT(*) as cnt
+                FROM leads
+                GROUP BY band, operational_status
+            """)
+            raw_band_op = cur.fetchall()
             band_op_data = []
-            for r in band_op_rows:
-                st_label = {
-                    "active": "Active",
-                    "taken_down": "Taken Down",
-                    "seized": "Seized",
-                }.get(r["operational_status"], "Active")
+            for r in raw_band_op:
+                st_name = (r["operational_status"] or "active").replace("_", " ").title()
                 band_op_data.append({
                     "Band": r["band"].capitalize(),
-                    "Status": st_label,
+                    "Status": st_name,
                     "Count": r["cnt"],
                 })
             df_band_op = pd.DataFrame(band_op_data)
@@ -262,52 +279,93 @@ if page == "1. Overview":
         else:
             st.info("No documents collected yet.")
 
-    st.subheader("Review Progress by Status")
-    cur.execute("SELECT review_status, COUNT(*) as cnt FROM leads GROUP BY review_status")
-    status_data = cur.fetchall()
-    if status_data:
-        df_status = pd.DataFrame(status_data, columns=["Review Status", "Count"])
-        st.dataframe(df_status, use_container_width=True)
+    # Threat Intelligence Feeds Export
+    st.markdown("---")
+    st.subheader("📦 Threat Intelligence Data Feeds")
+    st.caption("Export discovered infrastructure for SIEM/SOAR platforms (Splunk, OpenCTI, MISP) or tabular review.")
+
+    exp_c1, exp_c2 = st.columns(2)
+    with exp_c1:
+        cur.execute(
+            """
+            SELECT onion, score, band, operational_status, doc_count, source_count,
+                   review_status, reviewer, note, updated_at
+            FROM leads ORDER BY score DESC
+            """
+        )
+        all_leads_raw = cur.fetchall()
+        df_all = pd.DataFrame([dict(r) for r in all_leads_raw])
+        if not df_all.empty:
+            df_all["onion"] = df_all["onion"].apply(mask_onion)
+            csv_all = df_all.to_csv(index=False)
+            st.download_button(
+                "📥 Download Masked Leads (CSV)",
+                data=csv_all,
+                file_name=f"surfacetrace_leads_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
+                mime="text/csv",
+                use_container_width=True,
+            )
+    with exp_c2:
+        stix_all = generate_stix_bundle(masked=not show_full_onion, min_band="all")
+        st.download_button(
+            "🛡️ Export STIX 2.1 Threat Intel (JSON)",
+            data=json.dumps(stix_all, indent=2),
+            file_name=f"surfacetrace_stix21_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
+            mime="application/json",
+            use_container_width=True,
+        )
 
 
-# --- Page 2: Leads ---
+# --- Page 2: Leads Catalog ---
 elif page == "2. Leads":
-    st.header("📋 Discovered Leads Catalog")
+    st.header("📋 Leads Catalog & Filtering")
 
-    col_f1, col_f2, col_f3, col_f4 = st.columns(4)
-    with col_f1:
-        band_disp = st.selectbox("Filter by Band", ["All", "High", "Medium", "Low"], key="p2_band")
-        band_filter = band_disp.lower()
-    with col_f2:
-        status_disp = st.selectbox("Filter by Review Status", ["All", "New", "Relevant", "Irrelevant", "Escalate"], key="p2_status")
-        status_filter = status_disp.lower()
-    with col_f3:
-        op_disp = st.selectbox("Filter by Operational Status", ["All", "Active", "Taken Down", "Seized"], key="p2_op_status")
-        op_filter_map = {"all": "all", "active": "active", "taken down": "taken_down", "seized": "seized"}
-        op_filter = op_filter_map.get(op_disp.lower(), "all")
-    with col_f4:
-        search_query = st.text_input("Search (Address / Note)", "", key="p2_search")
+    # Filter controls
+    f_col1, f_col2, f_col3, f_col4 = st.columns([2, 2, 2, 3])
+    with f_col1:
+        band_filter = st.selectbox("Score Band", ["All", "High", "Medium", "Low"], index=0)
+    with f_col2:
+        review_filter = st.selectbox(
+            "Review Status",
+            ["All", "New", "Relevant", "Irrelevant", "Escalate"],
+            index=0,
+        )
+    with f_col3:
+        status_filter = st.selectbox(
+            "Operational Status",
+            ["All", "Active", "Taken Down", "Seized"],
+            index=0,
+            help="Filter by Ahmia passive reachability",
+        )
+    with f_col4:
+        search_query = st.text_input("Search (Address or Note)", placeholder="Type to search...")
 
-    query = (
-        "SELECT onion, score, band, operational_status, doc_count, source_count, "
-        "review_status, reviewer, note, updated_at FROM leads WHERE 1=1"
-    )
+    query = """
+        SELECT onion, score, band, operational_status, doc_count, source_count,
+               review_status, reviewer, note, updated_at
+        FROM leads
+        WHERE 1=1
+    """
     params = []
 
-    if band_filter != "all":
+    if band_filter != "All":
         query += " AND band = ?"
-        params.append(band_filter)
-    if status_filter != "all":
-        query += " AND review_status = ?"
-        params.append(status_filter)
-    if op_filter != "all":
-        query += " AND operational_status = ?"
-        params.append(op_filter)
-    if search_query:
-        query += " AND (onion LIKE ? OR note LIKE ?)"
-        params.extend([f"%{search_query}%", f"%{search_query}%"])
+        params.append(band_filter.lower())
 
-    query += " ORDER BY score DESC, doc_count DESC"
+    if review_filter != "All":
+        query += " AND review_status = ?"
+        params.append(review_filter.lower())
+
+    if status_filter != "All":
+        query += " AND operational_status = ?"
+        params.append(status_filter.lower().replace(" ", "_"))
+
+    if search_query.strip():
+        query += " AND (onion LIKE ? OR note LIKE ?)"
+        q_wild = f"%{search_query.strip()}%"
+        params.extend([q_wild, q_wild])
+
+    query += " ORDER BY score DESC"
 
     cur = conn.cursor()
     cur.execute(query, params)
@@ -336,18 +394,30 @@ elif page == "2. Leads":
         df_leads = pd.DataFrame(data)
         st.dataframe(df_leads.drop(columns=["Raw Onion"]), use_container_width=True)
 
-        # Export Masked CSV button
-        csv_buffer = io.StringIO()
-        export_df = df_leads.copy()
-        export_df["Onion Address"] = export_df["Raw Onion"].apply(mask_onion)
-        export_df.drop(columns=["Raw Onion"]).to_csv(csv_buffer, index=False)
+        # Export Buttons
+        col_exp1, col_exp2 = st.columns(2)
+        with col_exp1:
+            csv_buffer = io.StringIO()
+            export_df = df_leads.copy()
+            export_df["Onion Address"] = export_df["Raw Onion"].apply(mask_onion)
+            export_df.drop(columns=["Raw Onion"]).to_csv(csv_buffer, index=False)
 
-        st.download_button(
-            label="📥 Export Masked CSV",
-            data=csv_buffer.getvalue(),
-            file_name=f"surfacetrace_leads_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
-            mime="text/csv",
-        )
+            st.download_button(
+                label="📥 Export Masked CSV",
+                data=csv_buffer.getvalue(),
+                file_name=f"surfacetrace_leads_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
+                mime="text/csv",
+                use_container_width=True,
+            )
+        with col_exp2:
+            stix_bundle = generate_stix_bundle(masked=not show_full_onion, min_band="all")
+            st.download_button(
+                label="🛡️ Export STIX 2.1 Threat Intel (JSON)",
+                data=json.dumps(stix_bundle, indent=2),
+                file_name=f"surfacetrace_stix21_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
+                mime="application/json",
+                use_container_width=True,
+            )
     else:
         st.info("No leads found matching the selected filters.")
 
@@ -369,85 +439,93 @@ elif page == "3. Lead Detail":
         key="lead_triage_filter",
     )
 
+    triage_query = "SELECT onion, score, band, operational_status, review_status FROM leads"
     if filter_choice == "Unreviewed (new) Only":
-        cur.execute("SELECT onion, score, band, review_status, operational_status FROM leads WHERE review_status = 'new' ORDER BY score DESC")
+        triage_query += " WHERE review_status = 'new'"
     elif filter_choice == "High Band Only":
-        cur.execute("SELECT onion, score, band, review_status, operational_status FROM leads WHERE band = 'high' ORDER BY score DESC")
+        triage_query += " WHERE band = 'high'"
+    triage_query += " ORDER BY score DESC"
+
+    cur.execute(triage_query)
+    eligible_leads = cur.fetchall()
+
+    if not eligible_leads:
+        st.warning("No leads match the selected filter.")
     else:
-        cur.execute("SELECT onion, score, band, review_status, operational_status FROM leads ORDER BY score DESC")
+        onion_options = [r["onion"] for r in eligible_leads]
 
-    all_leads = cur.fetchall()
+        # Keep current selection if valid, otherwise pick first
+        default_idx = 0
+        if "current_lead_onion" in st.session_state and st.session_state["current_lead_onion"] in onion_options:
+            default_idx = onion_options.index(st.session_state["current_lead_onion"])
 
-    if not all_leads:
-        st.info(f"No leads matching triage filter '{filter_choice}'.")
-    else:
-        lead_options = [r["onion"] for r in all_leads]
-
-        prev_onion = st.session_state.get("current_lead_onion")
-        default_index = 0
-        if prev_onion and prev_onion in lead_options:
-            default_index = lead_options.index(prev_onion)
-
-        selected_idx = st.selectbox(
+        selected_onion = st.selectbox(
             "Select Lead to Review",
-            range(len(lead_options)),
-            index=default_index,
-            format_func=lambda idx: (
-                f"{format_address(all_leads[idx]['onion'], show_full_onion)} | "
-                f"Score: {all_leads[idx]['score']} | "
-                f"{format_op_status(all_leads[idx]['operational_status'])} | "
-                f"[{all_leads[idx]['review_status'].upper()}]"
-            ),
-            key="lead_detail_selector",
+            onion_options,
+            index=default_idx,
+            format_func=lambda o: f"{format_address(o, show_full_onion)} | Score: {dict(next(r for r in eligible_leads if r['onion'] == o))['score']} ({format_op_status(dict(next(r for r in eligible_leads if r['onion'] == o))['operational_status'])})",
         )
 
-        selected_onion = lead_options[selected_idx]
-        st.session_state["current_lead_onion"] = selected_onion
-
-        cur.execute("SELECT * FROM leads WHERE onion = ?", (selected_onion,))
-        lead = cur.fetchone()
-
-        st.subheader(f"Address: `{format_address(selected_onion, show_full_onion)}`")
-
-        col_m1, col_m2, col_m3, col_m4, col_m5 = st.columns(5)
-        col_m1.metric("Threat Score", lead["score"])
-        col_m2.metric("Band", lead["band"].upper())
-        col_m3.metric("Operational Status", format_op_status(lead["operational_status"]))
-        col_m4.metric("Doc Count", lead["doc_count"])
-        col_m5.metric("Source Count", lead["source_count"])
-
-        st.markdown("### Context Mentions & Source Pages")
         cur.execute(
             """
-            SELECT om.context, d.url, d.title, d.source
+            SELECT onion, score, band, operational_status, doc_count, source_count,
+                   review_status, reviewer, note, updated_at
+            FROM leads WHERE onion = ?
+            """,
+            (selected_onion,),
+        )
+        lead = cur.fetchone()
+
+        # Score breakdown estimation
+        base_keyword = min(50, lead["score"] - min(25, (lead["doc_count"] - 1) * 5) - min(25, (lead["source_count"] - 1) * 8))
+        recurrence_comp = min(25, max(0, (lead["doc_count"] - 1) * 5))
+        source_comp = min(25, max(0, (lead["source_count"] - 1) * 8))
+
+        st.markdown(f"### Target: `{format_address(selected_onion, show_full_onion)}`")
+
+        col_a, col_b, col_c, col_d, col_e = st.columns(5)
+        col_a.metric("Composite Score", f"{lead['score']} / 100")
+        col_b.metric("Priority Band", lead["band"].upper())
+        col_c.metric("Status", format_op_status(lead["operational_status"]))
+        col_d.metric("Document Frequency", lead["doc_count"])
+        col_e.metric("Source Diversity", f"{lead['source_count']} pillars")
+
+        st.progress(lead["score"] / 100)
+
+        st.caption(
+            f"**Score Formula Breakdown:** Context Keyword Weight: ~`{max(0, base_keyword)}/50` | "
+            f"Recurrence Boost: `+{recurrence_comp}/25` | Source Diversity Boost: `+{source_comp}/25`"
+        )
+
+        st.markdown("---")
+        st.subheader("Surrounding Context Snippets (Surface Web Mentions)")
+
+        cur.execute(
+            """
+            SELECT om.context, om.found_at, d.url, d.source, d.title
             FROM onion_mentions om
             JOIN documents d ON om.doc_id = d.id
             WHERE om.onion = ?
+            ORDER BY om.id ASC
             """,
             (selected_onion,),
         )
         mentions = cur.fetchall()
 
         if mentions:
-            for i, m in enumerate(mentions, 1):
-                with st.expander(f"Mention #{i} — Source: {m['source']} | Page: {m['title'] or m['url']}"):
-                    st.markdown(f"**Source URL:** `{m['url']}`")
-                    st.markdown("**Context Snippet (max 300 chars):**")
-                    st.code(m["context"], language="text")
+            for idx, m in enumerate(mentions, 1):
+                with st.expander(f"Mention #{idx} — Source: {m['source']} ({m['title'] or 'Untitled'})", expanded=(idx == 1)):
+                    st.markdown(f"**Document URL:** `{m['url']}`")
+                    st.markdown(f"**Found at:** `{m['found_at']}`")
+                    st.markdown("**Context Snippet:**")
+                    st.info(f"...{m['context']}...")
         else:
-            st.info("No mentions found for this address.")
+            st.info("No context snippets recorded for this lead.")
 
         st.markdown("---")
-        st.subheader("Human Review & Status Annotation")
+        st.subheader("Human Analyst Review & Triage")
 
-        status_badge_map = {
-            "relevant": "🟢 **RELEVANT**",
-            "irrelevant": "🔴 **IRRELEVANT**",
-            "escalate": "🚨 **ESCALATE (RULE 4 STOP)**",
-            "new": "🟡 **NEW (UNREVIEWED)**",
-        }
-        badge = status_badge_map.get(lead["review_status"], lead["review_status"].upper())
-        st.markdown(f"Current Review Status: {badge}")
+        st.markdown(f"**Current Status:** `{lead['review_status'].upper()}` | **Infrastructure:** {format_op_status(lead['operational_status'])}")
         if lead["reviewer"]:
             st.caption(f"Last recorded reviewer: `{lead['reviewer']}` | Updated at: `{lead['updated_at']}`")
 
@@ -502,5 +580,145 @@ elif page == "3. Lead Detail":
         with btn_c3:
             if st.button("🚨 Escalate", use_container_width=True, key=f"btn_esc_{selected_onion}"):
                 save_review("escalate")
+
+
+# --- Page 4: Threat Network Graph ---
+elif page == "4. Threat Network Graph":
+    st.header("🕸️ Cross-Web Threat Knowledge Graph")
+    st.caption(
+        "Interactive entity-relationship network mapping surface-web discovery sources and articles "
+        "to discovered Tor v3 hidden service infrastructure."
+    )
+
+    cur = conn.cursor()
+
+    # Controls & Filters
+    ctrl_col1, ctrl_col2, ctrl_col3, ctrl_col4 = st.columns([2, 2, 2, 2])
+    with ctrl_col1:
+        graph_bands = st.multiselect(
+            "Priority Bands",
+            ["high", "medium", "low"],
+            default=["high", "medium"],
+            help="Filter leads by priority score band",
+        )
+    with ctrl_col2:
+        graph_op = st.selectbox(
+            "Operational Status",
+            ["All", "Active", "Taken Down", "Seized"],
+            index=0,
+            help="Filter by Ahmia passive verification status",
+        )
+    with ctrl_col3:
+        min_src = st.slider(
+            "Min Corroborating Sources",
+            min_value=1,
+            max_value=3,
+            value=1,
+            help="Filter leads corroborated across at least N distinct OSINT pillars",
+        )
+    with ctrl_col4:
+        max_nodes = st.slider(
+            "Max Leads in Graph",
+            min_value=5,
+            max_value=50,
+            value=25,
+            help="Cap lead count to maintain visual clarity",
+        )
+
+    # Build Graph Data
+    graph_res = build_graph_data(
+        conn=conn,
+        selected_bands=graph_bands,
+        selected_op=graph_op,
+        min_sources=min_src,
+        max_leads=max_nodes,
+        show_full_onion=show_full_onion,
+    )
+
+    stats = graph_res["stats"]
+
+    # Graph KPI Metrics
+    stat_c1, stat_c2, stat_c3, stat_c4 = st.columns(4)
+    stat_c1.metric("Onion Leads Graphed", stats["total_onions"])
+    stat_c2.metric("Active Discovery Pillars", stats["total_sources"])
+    stat_c3.metric("Cross-Web Evidence Links", stats["total_edges"])
+    multi_rate = (stats["multi_source_count"] / max(1, stats["total_onions"])) * 100
+    stat_c4.metric("Multi-Source Corroborated", f"{stats['multi_source_count']} ({multi_rate:.0f}%)")
+
+    st.markdown("<br/>", unsafe_allow_html=True)
+
+    if graph_res["nodes"]:
+        # Render Interactive Force-Directed Network Graph
+        html_graph = render_interactive_network_html(graph_res["nodes"], graph_res["edges"])
+        components.html(html_graph, height=620, scrolling=False)
+
+        st.markdown("---")
+
+        # Corroboration Breakdown Section
+        st.subheader("📊 Cross-Source Corroboration Breakdown")
+        st.caption("Detailed view of which clearnet sources leaked or corroborated each graphed hidden service.")
+
+        if graph_res["matrix_data"]:
+            df_mat = pd.DataFrame(graph_res["matrix_data"])
+
+            chart_matrix = (
+                alt.Chart(df_mat)
+                .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+                .encode(
+                    x=alt.X("Lead:N", sort="-y", title="Target .onion Hidden Service"),
+                    y=alt.Y("Documents:Q", title="Document Mentions"),
+                    color=alt.Color(
+                        "Source:N",
+                        scale=alt.Scale(
+                            domain=["AHMIA", "RSS", "GITHUB", "SEED", "WEB_SEARCH"],
+                            range=["#38BDF8", "#818CF8", "#34D399", "#A78BFA", "#F472B6"],
+                        ),
+                        legend=alt.Legend(title="OSINT Pillar", orient="top"),
+                    ),
+                    tooltip=["Lead", "Source", "Documents", "Band", "Score"],
+                )
+                .properties(height=340)
+            )
+            st.altair_chart(chart_matrix, use_container_width=True)
+
+        # Graph Export Actions
+        st.markdown("##### 📦 Export Graph Intelligence")
+        g_exp1, g_exp2 = st.columns(2)
+        with g_exp1:
+            stix_graph = generate_stix_bundle(
+                masked=not show_full_onion,
+                min_band=graph_bands[0] if len(graph_bands) == 1 else "all",
+            )
+            st.download_button(
+                "🛡️ Export Graphed Leads as STIX 2.1 (JSON)",
+                data=json.dumps(stix_graph, indent=2),
+                file_name=f"surfacetrace_graph_stix_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
+                mime="application/json",
+                use_container_width=True,
+            )
+        with g_exp2:
+            df_export_graph = pd.DataFrame([
+                {
+                    "Onion Address": n["label"],
+                    "Threat Score": n["score"],
+                    "Band": n["band"].upper(),
+                    "Status": format_op_status(n["status"]),
+                    "Sources": n["sources"],
+                    "Documents": n["doc_count"],
+                    "Review Status": n["review_status"].upper(),
+                }
+                for n in graph_res["nodes"]
+                if n["type"] == "onion"
+            ])
+            csv_graph = df_export_graph.to_csv(index=False)
+            st.download_button(
+                "📥 Export Graphed Leads (CSV)",
+                data=csv_graph,
+                file_name=f"surfacetrace_graphed_leads_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
+                mime="text/csv",
+                use_container_width=True,
+            )
+    else:
+        st.info("No threat leads found matching the graph filter criteria.")
 
 conn.close()

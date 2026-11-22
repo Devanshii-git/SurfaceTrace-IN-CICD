@@ -5,15 +5,16 @@ Provides the Typer CLI commands: collect, fetch, extract, score, run-all, export
 """
 from __future__ import annotations
 
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
 import typer
 
-from st.db import init_db, log_run, save_hits
+from st.db import get_conn, init_db, log_run, save_hits
 from st.evaluate import evaluate as run_eval
-from st.export import export_csv
+from st.export import export_csv, mask_onion
 from st.extract import extract_pending
 from st.fetch import fetch_pending
 from st.score import score_all
@@ -143,7 +144,6 @@ def run_all(
     extract()
     score()
 
-    from st.db import get_conn
     conn = get_conn()
     cur = conn.cursor()
     cur.execute("SELECT COUNT(*) FROM documents")
@@ -177,6 +177,101 @@ def export_cmd(
     init_db()
     export_csv(path=path, masked=mask)
     typer.echo(f"✓ Exported leads to {path} (masked={mask})")
+
+
+@app.command("export-stix")
+def export_stix_cmd(
+    output: str = typer.Option("output/threat_intel_stix.json", "--output", "-o", help="Output STIX 2.1 JSON path"),
+    mask: bool = typer.Option(True, "--mask/--no-mask", help="Mask onion addresses"),
+    band: str = typer.Option("high", "--band", "-b", help="Filter leads by minimum band: high, medium, low, all"),
+) -> None:
+    """Export discovered leads as an official STIX 2.1 JSON threat intelligence bundle."""
+    init_db()
+    from st.stix import export_stix
+
+    out_path = export_stix(output_path=output, masked=mask, min_band=band)
+    typer.echo(f"✓ Exported STIX 2.1 threat feed ({band.upper()} band) to {out_path}")
+
+
+@app.command("monitor")
+def monitor_cmd(
+    interval: int = typer.Option(3600, "--interval", "-i", help="Interval between surveillance cycles in seconds (default: 3600)"),
+    max_cycles: Optional[int] = typer.Option(None, "--max-cycles", "-c", help="Max cycles to run before exiting (default: infinite)"),
+    limit: int = typer.Option(50, "--limit", help="Max documents to fetch per cycle"),
+    alert_band: str = typer.Option("high", "--alert-band", "-a", help="Trigger alert on new leads in this band: high, medium, low"),
+    source: Optional[str] = typer.Option(None, "--source", "-s", help="Specific collector to run: seed, ahmia, github, rss, web_search (default: all)"),
+) -> None:
+    """Run continuous automated surveillance daemon on a scheduled timer.
+
+    Continuously polls surface-web feeds (Ahmia, RSS, GitHub), executes the cryptographic gate,
+    updates the database, and flags new high-priority threat leads with terminal alerts.
+    """
+    init_db()
+    typer.echo("=" * 65)
+    typer.echo("🛰️  SurfaceTrace-IN Continuous Surveillance Daemon Started")
+    typer.echo(f"   Polling Interval : {interval} seconds")
+    typer.echo(f"   Alert Threshold  : {alert_band.upper()} band")
+    typer.echo(f"   Target Collector : {source or 'All Surface Collectors'}")
+    typer.echo(f"   Max Cycles       : {max_cycles if max_cycles else 'Continuous (Ctrl+C to stop)'}")
+    typer.echo("=" * 65)
+
+    cycle = 0
+    try:
+        while True:
+            cycle += 1
+            now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+            typer.echo(f"\n[Cycle #{cycle} @ {now_str}] Executing surveillance cycle...")
+
+            # Snapshot known leads before cycle
+            conn = get_conn()
+            cur = conn.cursor()
+            cur.execute("SELECT onion, score, band FROM leads")
+            before_leads = {r[0]: (r[1], r[2]) for r in cur.fetchall()}
+            conn.close()
+
+            # Execute pipeline stages
+            collect(source=source, queries_file=None)
+            fetch_cmd(limit=limit)
+            extract()
+            score()
+
+            # Snapshot leads after cycle
+            conn = get_conn()
+            cur = conn.cursor()
+            cur.execute("SELECT onion, score, band, source_count, operational_status FROM leads")
+            after_leads = {r[0]: {"score": r[1], "band": r[2], "source_count": r[3], "op_status": r[4]} for r in cur.fetchall()}
+            conn.close()
+
+            # Detect brand new or newly elevated alert-band leads
+            target_bands = {"high": ["high"], "medium": ["high", "medium"], "low": ["high", "medium", "low"]}.get(alert_band.lower(), ["high"])
+
+            new_alerts = []
+            for onion, data in after_leads.items():
+                if data["band"] in target_bands:
+                    if onion not in before_leads or before_leads[onion][1] not in target_bands:
+                        new_alerts.append((onion, data))
+
+            if new_alerts:
+                typer.echo(f"🚨 [SURVEILLANCE ALERT] Discovered {len(new_alerts)} new/elevated {alert_band.upper()} priority lead(s):")
+                for onion, data in new_alerts:
+                    masked = mask_onion(onion)
+                    typer.echo(
+                        f"   • {masked} | Score: {data['score']}/100 ({data['band'].upper()}) | "
+                        f"Sources: {data['source_count']} | Status: {data['op_status']}"
+                    )
+            else:
+                typer.echo(f"✓ Cycle #{cycle} complete: 0 new {alert_band.upper()} leads detected. Surveillance steady.")
+
+            if max_cycles is not None and cycle >= max_cycles:
+                typer.echo(f"\n[Monitor] Reached max requested cycles ({max_cycles}). Exiting cleanly.")
+                break
+
+            if interval > 0:
+                typer.echo(f"[Monitor] Sleeping for {interval}s until next cycle...")
+                time.sleep(interval)
+
+    except KeyboardInterrupt:
+        typer.echo("\n[Monitor] Surveillance daemon stopped by operator (Ctrl+C). Exiting.")
 
 
 @app.command("evaluate")
