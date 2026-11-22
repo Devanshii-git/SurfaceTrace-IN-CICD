@@ -125,13 +125,27 @@ To ensure enterprise-grade security and supply-chain integrity, the GitHub Actio
 └────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
+### 🛡️ Why DAST Matters for Counter-Terrorism Intelligence Systems
+Because SurfaceTrace-IN tracks extremist `.onion` infrastructure, adversary threat actors actively probe and attempt counter-reconnaissance against public intelligence dashboards. The DAST engine simulates real-world adversary attacks against the running web application across 5 critical exploitation vectors:
+
+| Attack Vector | Simulated Adversary Exploit | Defense Mechanism in SurfaceTrace-IN | Audit Result |
+| :--- | :--- | :--- | :---: |
+| **SQL Injection (SQLi)** | Injects `' OR '1'='1` or `DROP TABLE leads; --` into search queries to wipe evidence or leak database tables. | Enforces strict parameterized SQLite bindings; zero dynamic string queries; suppresses internal error disclosure. | ✅ **PASS** (Zero SQLi) |
+| **Cross-Site Scripting (XSS)** | Injects `<script>steal_session()</script>` or SVG onload handlers into review notes to hijack analyst accounts. | Streamlit automatic context escaping and DOM sanitization prevents raw script execution in web context. | ✅ **PASS** (Zero XSS) |
+| **Path Traversal** | Requests `http://.../../../data/st.db` or `../../../../etc/passwd` to extract raw database binaries. | Web server isolates file access to public static directories; root database files are strictly inaccessible via HTTP. | ✅ **PASS** (Zero Traversal) |
+| **HTTP Verb Tampering** | Sends unauthorized `DELETE` or `PUT` payloads to modify lead scores or delete threat records. | Rejects non-standard mutation methods; state transitions require authenticated Streamlit session states. | ✅ **PASS** (Zero Tampering) |
+| **Buffer Overflow / DoS** | Floods endpoints with 64KB oversized query strings to induce service crashes or memory exhaust. | Gracefully handles oversized payloads with standard HTTP 400 responses without daemon crash or hanging. | ✅ **PASS** (Resilient) |
+
 ### Local DevSecOps Execution Commands
 ```powershell
-# 1. Run SAST analysis locally with Bandit
-bandit -c pyproject.toml -r src/ app.py
+# 1. Run the all-in-one runner including live DAST penetration testing
+python run.py --with-dast
 
-# 2. Run DAST dynamic security audit locally against live running instance
+# 2. Run standalone DAST dynamic audit suite
 python scripts/run_dast.py
+
+# 3. Run standalone SAST analysis with Bandit
+bandit -c pyproject.toml -r src/ app.py
 ```
 
 ---
