@@ -21,6 +21,7 @@ def evaluate() -> dict:
         "precision_per_band": {},
         "counts_per_label": {"new": 0, "relevant": 0, "irrelevant": 0, "escalate": 0},
         "counts_per_band": {"high": 0, "medium": 0, "low": 0},
+        "operational_status_counts": {"active": 0, "taken_down": 0, "seized": 0},
         "documents_per_source": {},
         "leads_per_source": {},
         "total_documents": 0,
@@ -56,6 +57,14 @@ def evaluate() -> dict:
         cur.execute("SELECT band, COUNT(*) FROM leads GROUP BY band")
         for b, cnt in cur.fetchall():
             metrics["counts_per_band"][b] = cnt
+
+        try:
+            cur.execute("SELECT operational_status, COUNT(*) FROM leads GROUP BY operational_status")
+            for op_st, cnt in cur.fetchall():
+                if op_st:
+                    metrics["operational_status_counts"][op_st] = cnt
+        except Exception:
+            pass
 
         # Precision per band: relevant / (relevant + irrelevant)
         for band in ("high", "medium", "low"):

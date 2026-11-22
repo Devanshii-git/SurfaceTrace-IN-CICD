@@ -199,6 +199,15 @@ def evaluate_cmd() -> None:
     typer.echo("-" * 60)
     typer.echo(f"Documents per Source: {metrics['documents_per_source']}")
     typer.echo(f"Leads per Source:     {metrics['leads_per_source']}")
+    if metrics.get("operational_status_counts"):
+        op = metrics["operational_status_counts"]
+        typer.echo("-" * 60)
+        typer.echo(
+            f"Operational Status (Ahmia Passive Verification):\n"
+            f"  Active:     {op.get('active', 0)}\n"
+            f"  Taken Down: {op.get('taken_down', 0)}\n"
+            f"  Seized:     {op.get('seized', 0)}"
+        )
     if metrics["baseline_comparison"].get("sample_size", 0) > 0:
         base = metrics["baseline_comparison"]
         typer.echo("-" * 60)

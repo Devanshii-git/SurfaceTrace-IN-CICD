@@ -33,7 +33,7 @@ def export_csv(path: str, masked: bool = True) -> None:
         cur = conn.cursor()
         cur.execute(
             """
-            SELECT onion, score, band, doc_count, source_count, review_status, reviewer, note, updated_at
+            SELECT onion, score, band, operational_status, doc_count, source_count, review_status, reviewer, note, updated_at
             FROM leads
             ORDER BY score DESC
             """
@@ -44,6 +44,7 @@ def export_csv(path: str, masked: bool = True) -> None:
             "onion",
             "score",
             "band",
+            "operational_status",
             "doc_count",
             "source_count",
             "review_status",
@@ -65,6 +66,7 @@ def export_csv(path: str, masked: bool = True) -> None:
                         onion_val,
                         row_dict["score"],
                         row_dict["band"],
+                        row_dict.get("operational_status", "active"),
                         row_dict["doc_count"],
                         row_dict["source_count"],
                         row_dict["review_status"],

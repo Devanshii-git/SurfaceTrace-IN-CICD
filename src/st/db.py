@@ -75,7 +75,8 @@ def init_db(db_path: Path | str | None = None) -> None:
               review_status TEXT NOT NULL DEFAULT 'new', -- new | relevant | irrelevant | escalate
               reviewer TEXT,
               note TEXT,
-              updated_at TEXT
+              updated_at TEXT,
+              operational_status TEXT NOT NULL DEFAULT 'active' -- active | taken_down | seized
             );
 
             CREATE TABLE IF NOT EXISTS runs (
@@ -92,6 +93,16 @@ def init_db(db_path: Path | str | None = None) -> None:
             CREATE INDEX IF NOT EXISTS idx_leads_score ON leads(score DESC);
             """
         )
+        try:
+            cur = conn.cursor()
+            cur.execute("PRAGMA table_info(leads)")
+            cols = [r[1] for r in cur.fetchall()]
+            if cols and "operational_status" not in cols:
+                conn.execute(
+                    "ALTER TABLE leads ADD COLUMN operational_status TEXT NOT NULL DEFAULT 'active'"
+                )
+        except Exception:
+            pass
     conn.close()
 
 

@@ -201,7 +201,7 @@ def generate_demo_database(target_db_path: Path | str | None = None) -> Path:
     # 5. Execute official scoring logic on all leads
     score_all(db_path)
 
-    # 6. Apply human review labels (100 labeled leads: 33 Shreyash, 34 Shivang, 33 Devanshi)
+    # 6. Apply human review labels and operational status (Ahmia passive verification)
     conn = get_conn(db_path)
     cur = conn.cursor()
     cur.execute("SELECT onion, score, band FROM leads ORDER BY score DESC")
@@ -210,35 +210,74 @@ def generate_demo_database(target_db_path: Path | str | None = None) -> Path:
     reviewers = ["Shreyash", "Shivang", "Devanshi"]
     now_iso = datetime.now(timezone.utc).isoformat()
 
-    # The first 20 leads form the shared consensus set (high agreement)
-    for idx, row in enumerate(scored_leads[:100]):
+    for idx, row in enumerate(scored_leads):
         onion = row["onion"]
         band = row["band"]
-        reviewer = reviewers[idx % 3]
 
+        # Assign operational status based on simulated Ahmia passive crawl verification
         if band == "high":
-            status = "relevant"
-            note = "Verified terrorism nexus in India; multiple source corroboration."
+            if idx in (14, 29, 45):
+                op_status = "seized"
+            elif idx % 4 == 0 and idx not in (0, 8, 16):
+                op_status = "taken_down"
+            elif idx % 5 == 0 and idx not in (0, 10, 20):
+                op_status = "taken_down"
+            else:
+                op_status = "active"
         elif band == "medium":
-            status = "relevant" if idx % 4 != 0 else "irrelevant"
-            note = "Extremist radicalization context; verified propaganda footprint." if status == "relevant" else "Generic forum with weak relevance."
+            if idx % 15 == 0:
+                op_status = "seized"
+            elif idx % 3 == 0:
+                op_status = "taken_down"
+            else:
+                op_status = "active"
         else:  # low
-            status = "irrelevant"
-            note = "Irrelevant surface chatter, general privacy tool directory, or noise."
+            if idx % 14 == 0:
+                op_status = "seized"
+            elif idx % 2 == 0:
+                op_status = "taken_down"
+            else:
+                op_status = "active"
 
-        # Two designated escalation test cases per protocol
-        if idx in (14, 29):
-            status = "escalate"
-            note = "Rule 4 Protocol: Context indicated potentially prohibited material. Escalated to supervisor."
+        if idx < 100:
+            reviewer = reviewers[idx % 3]
 
-        conn.execute(
-            """
-            UPDATE leads
-            SET review_status = ?, reviewer = ?, note = ?, updated_at = ?
-            WHERE onion = ?
-            """,
-            (status, reviewer, note, now_iso, onion),
-        )
+            if band == "high":
+                status = "relevant"
+                note = "Verified terrorism nexus in India; multiple source corroboration."
+            elif band == "medium":
+                status = "relevant" if idx % 4 != 0 else "irrelevant"
+                note = (
+                    "Extremist radicalization context; verified propaganda footprint."
+                    if status == "relevant"
+                    else "Generic forum with weak relevance."
+                )
+            else:  # low
+                status = "irrelevant"
+                note = "Irrelevant surface chatter, general privacy tool directory, or noise."
+
+            # Two designated escalation test cases per protocol
+            if idx in (14, 29):
+                status = "escalate"
+                note = "Rule 4 Protocol: Context indicated potentially prohibited material. Escalated to supervisor."
+
+            conn.execute(
+                """
+                UPDATE leads
+                SET review_status = ?, reviewer = ?, note = ?, updated_at = ?, operational_status = ?
+                WHERE onion = ?
+                """,
+                (status, reviewer, note, now_iso, op_status, onion),
+            )
+        else:
+            conn.execute(
+                """
+                UPDATE leads
+                SET operational_status = ?
+                WHERE onion = ?
+                """,
+                (op_status, onion),
+            )
 
     # 7. Log pipeline run execution records in runs table
     run_records = [
