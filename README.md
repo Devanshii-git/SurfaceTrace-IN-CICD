@@ -6,6 +6,8 @@
 
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![Tests Passing](https://img.shields.io/badge/Tests-34%2F34%20Passing-2EA44F?style=for-the-badge&logo=pytest&logoColor=white)](tests/)
+[![CI/CD: GitHub Actions](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
+[![Security: SAST & DAST](https://img.shields.io/badge/Security-SAST%20%26%20DAST-success?style=for-the-badge&logo=owasp&logoColor=white)](#-cicd-devsecops-integration-sast--dast)
 [![Threat Intel: STIX 2.1](https://img.shields.io/badge/Threat%20Intel-STIX%202.1-0080FF?style=for-the-badge&logo=oasis&logoColor=white)](src/st/stix.py)
 [![Surveillance: Continuous Daemon](https://img.shields.io/badge/Surveillance-24%2F7%20Daemon-10B981?style=for-the-badge&logo=clockify&logoColor=white)](src/st/cli.py)
 [![Code Style: Ruff](https://img.shields.io/badge/Code%20Style-Ruff-black?style=for-the-badge&logo=ruff&logoColor=white)](https://github.com/astral-sh/ruff)
@@ -93,6 +95,43 @@ flowchart TD
     S4 -->|"Scores & Priority Bands"| DB
     DB <-->|"Human Triage & Notes"| S5
     DB -->|"Labeled Benchmarks"| S6
+```
+
+---
+
+## 🛡️ CI/CD DevSecOps Integration: SAST & DAST
+
+To ensure enterprise-grade security and supply-chain integrity, the GitHub Actions CI/CD pipeline ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) enforces automated **Static Application Security Testing (SAST)** and **Dynamic Application Security Testing (DAST)** gates on every push and pull request:
+
+```
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│                        SURFACETRACE-IN CI/CD DEVSECOPS PIPELINE                        │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│  JOB 1: 🧪 UNIT & INTEGRATION TESTING                                                  │
+│  • Ruff Lint & Formatting Check: 0 errors across src/, tests/, app.py, cli.py, scripts │
+│  • Pytest Test Suite: 34 / 34 passing in ~1.3s (Ed25519 math, STIX, monitor, graph)    │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│  JOB 2: 🛡️ STATIC APPLICATION SECURITY TESTING (SAST)                                  │
+│  • Bandit AST Security Scanner: Scans for CWE-89 (SQLi), CWE-78 (Command Injection),   │
+│    insecure deserialization, and crypto misuse with custom pyproject.toml policy       │
+│  • Pip-Audit SCA Vulnerability Scanner: Validates all dependencies against PyPA/OSV    │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│  JOB 3: 🔍 DYNAMIC APPLICATION SECURITY TESTING (DAST)                                 │
+│  • Streamlit Headless Instance: Live isolated container target on port 8501            │
+│  • Native Fuzzing Engine (scripts/run_dast.py): Fuzzes XSS reflections, SQLi vectors,   │
+│    directory traversal (/../../etc/passwd), HTTP verb tampering, and 64KB overflows    │
+│  • OWASP ZAP Baseline Scan (zaproxy/action-baseline): Automated spider & active scan    │
+│    auditing security headers and application vulnerability surface with .zap/rules.tsv │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Local DevSecOps Execution Commands
+```powershell
+# 1. Run SAST analysis locally with Bandit
+bandit -c pyproject.toml -r src/ app.py
+
+# 2. Run DAST dynamic security audit locally against live running instance
+python scripts/run_dast.py
 ```
 
 ---

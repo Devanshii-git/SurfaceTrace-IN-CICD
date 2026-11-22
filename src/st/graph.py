@@ -46,12 +46,10 @@ def build_graph_data(
     # 1. Filter leads
     band_filter = selected_bands or ["high", "medium", "low"]
     placeholders = ",".join("?" for _ in band_filter)
-    query = f"""
-        SELECT onion, score, band, operational_status, doc_count, source_count, review_status
-        FROM leads
-        WHERE band IN ({placeholders})
-          AND source_count >= ?
-    """
+    query = (
+        "SELECT onion, score, band, operational_status, doc_count, source_count, review_status "
+        f"FROM leads WHERE band IN ({placeholders}) AND source_count >= ?"  # nosec B608
+    )
     params: list[Any] = list(band_filter) + [min_sources]
 
     if selected_op.lower() != "all":
@@ -76,16 +74,12 @@ def build_graph_data(
     onion_placeholders = ",".join("?" for _ in onion_set)
 
     # 2. Query mention sources and document counts per onion
-    cur.execute(
-        f"""
-        SELECT om.onion, d.source, COUNT(DISTINCT d.id) as doc_cnt
-        FROM onion_mentions om
-        JOIN documents d ON om.doc_id = d.id
-        WHERE om.onion IN ({onion_placeholders})
-        GROUP BY om.onion, d.source
-        """,
-        onion_set,
+    mention_query = (
+        "SELECT om.onion, d.source, COUNT(DISTINCT d.id) as doc_cnt "
+        "FROM onion_mentions om JOIN documents d ON om.doc_id = d.id "
+        f"WHERE om.onion IN ({onion_placeholders}) GROUP BY om.onion, d.source"  # nosec B608
     )
+    cur.execute(mention_query, onion_set)
     mention_rows = cur.fetchall()
 
     # Group mentions by onion

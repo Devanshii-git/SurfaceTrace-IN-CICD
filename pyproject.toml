@@ -10,3 +10,8 @@ ignore = ["E501"]
 testpaths = ["tests"]
 pythonpath = ["src", "."]
 addopts = "-v --tb=short"
+
+[tool.bandit]
+targets = ["src", "app.py"]
+exclude_dirs = [".venv", "tests"]
+skips = ["B101", "B110", "B112", "B311", "B405", "B314"]

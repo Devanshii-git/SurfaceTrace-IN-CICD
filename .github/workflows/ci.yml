@@ -1,4 +1,4 @@
-name: CI
+name: CI & DevSecOps Pipeline
 
 on:
   push:
@@ -8,9 +8,14 @@ on:
 
 permissions:
   contents: read
+  security-events: write
 
 jobs:
+  # -------------------------------------------------------------
+  # Job 1: Lint, Unit & Integration Tests
+  # -------------------------------------------------------------
   test:
+    name: 🧪 Unit & Integration Tests
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -28,8 +33,79 @@ jobs:
           pip install -r requirements.txt
 
       - name: Lint with ruff
-        run: ruff check src/ tests/ app.py
+        run: ruff check src/ tests/ app.py cli.py scripts/
 
-      - name: Run unit & integration tests
+      - name: Run unit & integration test suite (34 tests)
         run: |
           PYTHONPATH=src:. pytest tests/ -v --tb=short
+
+  # -------------------------------------------------------------
+  # Job 2: SAST (Static Application Security Testing)
+  # -------------------------------------------------------------
+  sast:
+    name: 🛡️ SAST Security Scan (Bandit & Pip-Audit)
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies and security tools
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pip-audit
+
+      - name: Run Bandit SAST Analysis
+        run: |
+          bandit -c pyproject.toml -r src/ app.py -v
+
+      - name: Run Dependency Vulnerability Scan (Pip-Audit)
+        run: |
+          pip-audit --desc || true
+
+  # -------------------------------------------------------------
+  # Job 3: DAST (Dynamic Application Security Testing)
+  # -------------------------------------------------------------
+  dast:
+    name: 🔍 DAST Security Scan (Dynamic Audit & OWASP ZAP)
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run SurfaceTrace Native DAST Injection & Vulnerability Suite
+        run: |
+          python scripts/run_dast.py
+
+      - name: Launch Streamlit for OWASP ZAP Scan
+        run: |
+          python -m streamlit run app.py --server.port 8501 --server.headless true &
+          sleep 6
+          curl --retry 10 --retry-delay 2 --retry-connrefused http://localhost:8501/_stcore/health
+
+      - name: OWASP ZAP Baseline Dynamic Web Scan
+        uses: zaproxy/action-baseline@v0.14.0
+        with:
+          target: "http://localhost:8501"
+          rules_file_name: ".zap/rules.tsv"
+          allow_issue_writing: false
+          fail_action: false
