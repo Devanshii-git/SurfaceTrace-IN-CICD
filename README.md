@@ -138,14 +138,17 @@ Because SurfaceTrace-IN tracks extremist `.onion` infrastructure, adversary thre
 
 ### Local DevSecOps Execution Commands
 ```powershell
-# 1. Run the all-in-one runner including live DAST penetration testing
-python run.py --with-dast
+# 1. Run the all-in-one runner (executes Tests, SAST, DAST, DB, feeds, and opens dashboard)
+python run.py
 
 # 2. Run standalone DAST dynamic audit suite
 python scripts/run_dast.py
 
 # 3. Run standalone SAST analysis with Bandit
 bandit -c pyproject.toml -r src/ app.py
+
+# 4. Fast launch without DAST
+python run.py --skip-dast
 ```
 
 ---
