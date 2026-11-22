@@ -227,6 +227,21 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
+---
+
+### 🚀 Single Command: Run the Whole Project (Master Launcher)
+If you want to run the entire system in **one single command**:
+```powershell
+python run.py
+```
+This automated master script:
+1. **Initializes Database:** Verifies SQLite database in WAL mode (automatically seeds 105 verified leads and 320 documents if empty).
+2. **Generates Threat Feeds:** Produces official OASIS STIX 2.1 JSON (`output/threat_intel_stix.json`) and Masked CSV (`output/leads.csv`).
+3. **Evaluates Metrics:** Prints model precision (100% High Band) and Ahmia reachability (64 Active, 35 Taken Down, 6 Seized) to the terminal.
+4. **Launches UI:** Automatically boots the **Streamlit Interactive Review Dashboard** at `http://localhost:8501` in your browser!
+
+---
+
 ### Step 2: Seed Demo Benchmark Data (Instant Triage & Evaluation)
 ```powershell
 # Populate database with realistic verified benchmark leads (64 Active, 35 Taken Down, 6 Seized)
