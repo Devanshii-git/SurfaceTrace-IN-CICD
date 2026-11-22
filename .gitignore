@@ -39,5 +39,6 @@ htmlcov/
 .pytest_cache/
 .ruff_cache/
 
-# Local personal documentation
+# Local personal documentation & reports
 docs/pipeline_overview_local.md
+*.docx
