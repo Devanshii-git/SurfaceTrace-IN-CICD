@@ -502,7 +502,7 @@ elif page == "3. Lead Detail":
 
         cur.execute(
             """
-            SELECT om.context, om.found_at, d.url, d.source, d.title
+            SELECT om.context, d.fetched_at AS found_at, d.url, d.source, d.title
             FROM onion_mentions om
             JOIN documents d ON om.doc_id = d.id
             WHERE om.onion = ?
@@ -516,7 +516,7 @@ elif page == "3. Lead Detail":
             for idx, m in enumerate(mentions, 1):
                 with st.expander(f"Mention #{idx} — Source: {m['source']} ({m['title'] or 'Untitled'})", expanded=(idx == 1)):
                     st.markdown(f"**Document URL:** `{m['url']}`")
-                    st.markdown(f"**Found at:** `{m['found_at']}`")
+                    st.markdown(f"**Discovered / Fetched at:** `{m['found_at'] or 'Recorded during ingestion'}`")
                     st.markdown("**Context Snippet:**")
                     st.info(f"...{m['context']}...")
         else:
