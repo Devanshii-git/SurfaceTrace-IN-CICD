@@ -205,58 +205,87 @@ python -m streamlit run app.py
 
 ---
 
-## ⚡ Quick Start & CLI Execution
+## ⚡ Quick Start & Complete Execution Guide
 
-### 1. Installation & Environment Setup
+Follow these step-by-step instructions to set up the environment, seed demo benchmark data, run the interactive analyst dashboard, execute continuous surveillance, perform threat intel exports, and run the complete DevSecOps security suite (Unit Tests, SAST, and DAST).
+
+### Step 1: Environment Setup & Installation
 ```powershell
-# Clone repository
+# 1. Clone repository
 git clone https://github.com/Shreyash10261/SurfaceTrace-IN-CICD-.git
 cd SurfaceTrace-IN-CICD-
 
-# Create and activate virtual environment
+# 2. Create and activate Python virtual environment (Python 3.11 or 3.12)
 python -m venv .venv
+# On Windows PowerShell:
 .venv\Scripts\activate
+# On Linux / macOS:
+source .venv/bin/activate
 
-# Install dependencies
+# 3. Install required dependencies and DevSecOps tools
+pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### 2. Pipeline Execution Commands (Root `cli.py`)
+### Step 2: Seed Demo Benchmark Data (Instant Triage & Evaluation)
 ```powershell
-# Run the complete automated test suite (34 tests passing in ~1.3s)
-python -m pytest tests/
-
-# Evaluate pipeline accuracy, precision per band, and operational status
-python cli.py evaluate
-
-# Launch the Streamlit analyst review dashboard (4 interactive pages)
-python -m streamlit run app.py
-
-# Export scored leads to masked CSV (output/leads.csv)
-python cli.py export --path output/leads.csv
-
-# Export leads as official OASIS STIX 2.1 JSON threat intelligence feed
-python cli.py export-stix --output output/threat_intel_stix.json --band high
-
-# Run continuous 24/7 automated surveillance daemon on scheduled timer
-python cli.py monitor --interval 3600 --alert-band high
-
-# Re-score all leads in database (preserves human analyst reviews)
-python cli.py score
-
-# Populate realistic demo leads & operational status metrics
+# Populate database with realistic verified benchmark leads (64 Active, 35 Taken Down, 6 Seized)
 python cli.py seed-demo
 
-# Run complete pipeline end-to-end (Collect -> Fetch -> Extract -> Score)
-python cli.py run-all
+# Print comprehensive evaluation report, precision per band, and operational status
+python cli.py evaluate
 ```
 
-### 3. Containerized Deployment (Docker)
+### Step 3: Launch the 4-Page Interactive Review Dashboard
+```powershell
+# Start the Streamlit review dashboard
+streamlit run app.py
+```
+*Open your browser at `http://localhost:8501` to explore:*
+* **Page 1 (Overview):** Active vs. Taken Down Altair Donut & Stacked Distribution Charts, KPI cards, and CSV / STIX 2.1 data feed downloads.
+* **Page 2 (Leads):** Filterable catalog with search, priority badges, and multi-format exports.
+* **Page 3 (Lead Detail):** Context snippets, score formula breakdowns, and analyst review / operational status update controls.
+* **Page 4 (Threat Network Graph):** Draggable interactive canvas force-directed knowledge graph, zoom/pan, hover tooltips, and cross-source corroboration matrix.
+
+### Step 4: Run Continuous Surveillance Daemon (24/7 Monitoring)
+```powershell
+# Run continuous surveillance daemon polling on an hourly timer
+python cli.py monitor --interval 3600 --alert-band high
+
+# Run a single quick surveillance cycle (useful for demonstrations / testing)
+python cli.py monitor --source seed --max-cycles 1 --interval 0
+```
+
+### Step 5: Export Enterprise Threat Intelligence (STIX 2.1 & CSV)
+```powershell
+# Export High-Band threat leads as official OASIS STIX 2.1 JSON feed (for Splunk, OpenCTI, MISP)
+python cli.py export-stix --output output/threat_intel_stix.json --band high
+
+# Export all leads as masked CSV for tabular analyst review
+python cli.py export --path output/leads.csv --mask
+```
+
+### Step 6: Execute the Full DevSecOps Test & Security Suite
+```powershell
+# 1. Run all 34 automated unit, integration, and crypto math tests
+python -m pytest tests/
+
+# 2. Run static code formatting and lint check (0 errors)
+python -m ruff check src/ tests/ app.py cli.py scripts/
+
+# 3. Run Static Application Security Testing (SAST) with Bandit
+bandit -c pyproject.toml -r src/ app.py
+
+# 4. Run Dynamic Application Security Testing (DAST) injection audit
+python scripts/run_dast.py
+```
+
+### Step 7: Containerized Deployment (Docker Compose)
 ```powershell
 # Launch the Review Dashboard container on port 8501
 docker compose up dashboard
 
-# Run the complete batch ingestion pipeline in container
+# Run the complete batch ingestion pipeline inside an isolated container
 docker compose run --rm pipeline
 ```
 
