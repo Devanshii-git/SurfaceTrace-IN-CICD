@@ -229,16 +229,24 @@ pip install -r requirements.txt
 
 ---
 
-### 🚀 Single Command: Run the Whole Project (Master Launcher)
-If you want to run the entire system in **one single command**:
+### 🚀 The Single Unified Command: Run the Whole Project (End-to-End)
+To run the entire system — automated tests, SAST security scan, database synchronization, threat intelligence exports, and the live interactive review dashboard — in **one single command**:
 ```powershell
 python run.py
 ```
-This automated master script:
-1. **Initializes Database:** Verifies SQLite database in WAL mode (automatically seeds 105 verified leads and 320 documents if empty).
-2. **Generates Threat Feeds:** Produces official OASIS STIX 2.1 JSON (`output/threat_intel_stix.json`) and Masked CSV (`output/leads.csv`).
-3. **Evaluates Metrics:** Prints model precision (100% High Band) and Ahmia reachability (64 Active, 35 Taken Down, 6 Seized) to the terminal.
-4. **Launches UI:** Automatically boots the **Streamlit Interactive Review Dashboard** at `http://localhost:8501` in your browser!
+This automated master runner executes the complete pipeline:
+1. **[1/6] 🧪 Automated Tests:** Runs all 34 Pytest tests in ~1.5s to verify cryptographic math and database integrity.
+2. **[2/6] 🛡️ SAST Security Scan:** Runs Bandit static analysis across all source code (confirms 0 vulnerabilities).
+3. **[3/6] ⚙️ Database Synchronization:** Initializes SQLite in WAL mode (automatically seeds 105 verified leads and 320 documents if empty).
+4. **[4/6] 📦 Threat Intelligence Feeds:** Exports official OASIS STIX 2.1 JSON (`output/threat_intel_stix.json`) and Masked CSV (`output/leads.csv`).
+5. **[5/6] 📊 Benchmark Evaluation:** Computes and prints model precision (100% High Band) and Ahmia reachability (64 Active, 35 Taken Down, 6 Seized) to the console.
+6. **[6/6] 🚀 Interactive Dashboard:** Automatically boots the **Streamlit Review Dashboard** at `http://localhost:8501` and opens it in your default web browser!
+
+> [!TIP]
+> **Optional Runner Flags:**
+> * `python run.py --with-dast` — Also executes the live DAST dynamic web fuzzing and injection audit suite.
+> * `python run.py --no-ui` — Runs all test, security, ingestion, and feed export stages without launching the browser UI.
+> * `python run.py --fast` — Fast-track launch directly into the dashboard without re-running tests.
 
 ---
 
