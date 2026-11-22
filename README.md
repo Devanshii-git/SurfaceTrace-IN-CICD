@@ -247,21 +247,22 @@ pip install -r requirements.txt
 ---
 
 ### 🚀 The Single Unified Command: Run the Whole Project (End-to-End)
-To run the entire system — automated tests, SAST security scan, DAST dynamic web audit, database synchronization, threat intelligence exports, and the live interactive review dashboard — in **one single command**:
+To run the entire system — automated tests, SAST security scan, DAST dynamic web audit, database synchronization, threat intelligence exports, continuous background surveillance, and the live interactive review dashboard — in **one single command**:
 ```powershell
 python run.py
 ```
-This automated master runner executes the complete 7-stage pipeline:
+This automated master runner executes the complete end-to-end platform:
 1. **[1/7] 🧪 Automated Tests:** Runs all 34 Pytest tests in ~1.5s to verify cryptographic math and database integrity.
 2. **[2/7] 🛡️ SAST Security Scan:** Runs Bandit static analysis across all source code (confirms 0 vulnerabilities).
 3. **[3/7] 🔍 DAST Dynamic Audit:** Runs live dynamic web injection & fuzzing audit (tests SQLi, XSS, Path Traversal, Verb Tampering, and DoS boundaries).
 4. **[4/7] ⚙️ Database Synchronization:** Initializes SQLite in WAL mode (automatically seeds 105 verified leads and 320 documents if empty).
 5. **[5/7] 📦 Threat Intelligence Feeds:** Exports official OASIS STIX 2.1 JSON (`output/threat_intel_stix.json`) and Masked CSV (`output/leads.csv`).
 6. **[6/7] 📊 Benchmark Evaluation:** Computes and prints model precision (100% High Band) and Ahmia reachability (64 Active, 35 Taken Down, 6 Seized) to the console.
-7. **[7/7] 🚀 Interactive Dashboard:** Automatically boots the **Streamlit Review Dashboard** at `http://localhost:8501` and opens it in your default web browser!
+7. **[7/7] 🛰️ 24/7 Surveillance Daemon & Dashboard:** Automatically launches the **continuous surveillance daemon** in the background (logging hourly scans & live alerts to `output/surveillance.log`), and opens the **Streamlit Review Dashboard** at `http://localhost:8501` in your default web browser!
 
 > [!TIP]
 > **Optional Runner Flags:**
+> * `python run.py --no-monitor` — Run dashboard without the background surveillance daemon.
 > * `python run.py --skip-dast` — Skips the DAST dynamic web audit to launch ~3 seconds faster.
 > * `python run.py --no-ui` — Runs all test, security, ingestion, and feed export stages without launching the browser UI.
 > * `python run.py --fast` — Fast-track launch directly into the dashboard without re-running tests.

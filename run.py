@@ -3,17 +3,19 @@
 Executes the entire platform through a single command:
 1. Runs full automated test suite (34 unit & integration tests).
 2. Executes SAST security scan (Bandit static analysis).
-3. Executes DAST dynamic web vulnerability & penetration audit (default).
+3. Executes DAST dynamic web vulnerability & penetration audit.
 4. Initializes database and synchronizes benchmark intelligence data.
 5. Generates STIX 2.1 JSON threat feeds and Masked CSV exports.
 6. Prints empirical accuracy and infrastructure reachability metrics.
-7. Automatically launches the Streamlit interactive review dashboard in browser.
+7. Automatically spawns the continuous 24/7 surveillance daemon in the background.
+8. Automatically launches the Streamlit interactive review dashboard in browser.
 
 Usage:
-    python run.py              # Full run: Tests -> SAST -> DAST -> DB -> Feeds -> Dashboard
-    python run.py --skip-dast  # Run tests, SAST, & dashboard without DAST audit
-    python run.py --no-ui      # Run all stages and exit without opening browser
-    python run.py --fast       # Fast launch directly to dashboard without tests
+    python run.py               # Full run: Tests -> SAST -> DAST -> Feeds -> Monitor -> Dashboard
+    python run.py --no-monitor  # Launch dashboard without background surveillance daemon
+    python run.py --skip-dast   # Launch faster by skipping the DAST dynamic web audit
+    python run.py --no-ui       # Run all backend stages & monitor without opening browser
+    python run.py --fast        # Fast launch directly to dashboard without tests
 """
 from __future__ import annotations
 
@@ -138,18 +140,74 @@ def print_metrics() -> None:
     )
 
 
-def launch_dashboard() -> None:
-    """Launch the 4-page Streamlit interactive dashboard."""
-    print("\n[7/7] 🚀 Launching Streamlit Interactive Dashboard...")
-    print("      • URL: http://localhost:8501")
-    print("      • Press Ctrl + C in this terminal to stop.")
+def launch_system(
+    interval: int = 3600,
+    alert_band: str = "high",
+    enable_monitor: bool = True,
+    no_ui: bool = False,
+) -> None:
+    """Launch background surveillance daemon and Streamlit dashboard together."""
+    monitor_proc = None
+    log_file_handle = None
+
+    if enable_monitor:
+        print("\n[7/7] 🛰️  Starting 24/7 Continuous Surveillance Daemon in Background...")
+        log_path = Path("output") / "surveillance.log"
+        log_path.parent.mkdir(exist_ok=True)
+        log_file_handle = open(log_path, "a", encoding="utf-8")
+
+        monitor_cmd = [
+            sys.executable,
+            "cli.py",
+            "monitor",
+            "--interval",
+            str(interval),
+            "--alert-band",
+            alert_band,
+        ]
+        monitor_proc = subprocess.Popen(
+            monitor_cmd,
+            stdout=log_file_handle,
+            stderr=subprocess.STDOUT,
+        )
+        print(f"      ✓ Daemon active (PID: {monitor_proc.pid}) — checking every {interval}s.")
+        print("      ✓ Live surveillance activity logged to -> output/surveillance.log")
+
+    if no_ui:
+        print("\n✓ System running in headless background mode (--no-ui).")
+        if monitor_proc:
+            print("  Surveillance daemon active. Press Ctrl + C to stop.")
+            try:
+                monitor_proc.wait()
+            except KeyboardInterrupt:
+                print("\n[Shutdown] Stopping surveillance daemon...")
+                monitor_proc.terminate()
+                monitor_proc.wait(timeout=5)
+                print("✓ Stopped cleanly.")
+        return
+
+    print("\n🚀 Launching Streamlit Interactive Dashboard...")
+    print("   • URL: http://localhost:8501")
+    print("   • Press Ctrl + C in this terminal to stop both dashboard & surveillance daemon.")
     print("=" * 65 + "\n")
 
     cmd = [sys.executable, "-m", "streamlit", "run", "app.py"]
     try:
         subprocess.run(cmd)
     except KeyboardInterrupt:
-        print("\n[Shutdown] SurfaceTrace-IN dashboard stopped cleanly.")
+        print("\n[Shutdown] Stopping dashboard...")
+    finally:
+        if monitor_proc and monitor_proc.poll() is None:
+            print("[Shutdown] Stopping background surveillance daemon...")
+            monitor_proc.terminate()
+            try:
+                monitor_proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                monitor_proc.kill()
+            print("✓ Surveillance daemon stopped cleanly.")
+
+        if log_file_handle and not log_file_handle.closed:
+            log_file_handle.close()
 
 
 def main() -> None:
@@ -157,7 +215,10 @@ def main() -> None:
         description="SurfaceTrace-IN: Master Unified All-in-One Runner",
     )
     parser.add_argument("--skip-dast", action="store_true", help="Skip DAST dynamic web audit")
-    parser.add_argument("--no-ui", action="store_true", help="Run tests, security, & feeds without launching UI")
+    parser.add_argument("--no-monitor", action="store_true", help="Do not start background surveillance daemon")
+    parser.add_argument("--interval", type=int, default=3600, help="Surveillance polling interval in seconds (default: 3600)")
+    parser.add_argument("--alert-band", type=str, default="high", help="Alert band threshold (default: high)")
+    parser.add_argument("--no-ui", action="store_true", help="Run in headless mode without opening web browser")
     parser.add_argument("--fast", action="store_true", help="Fast launch directly to dashboard without tests")
     args = parser.parse_args()
 
@@ -190,11 +251,13 @@ def main() -> None:
     # Step 6: Metrics Evaluation
     print_metrics()
 
-    # Step 7: Launch Dashboard (unless --no-ui)
-    if args.no_ui:
-        print("\n✓ All-in-one execution complete (--no-ui mode). System ready.")
-    else:
-        launch_dashboard()
+    # Step 7: Launch Dashboard + Background Surveillance Daemon
+    launch_system(
+        interval=args.interval,
+        alert_band=args.alert_band,
+        enable_monitor=not args.no_monitor,
+        no_ui=args.no_ui,
+    )
 
 
 if __name__ == "__main__":
