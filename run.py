@@ -3,16 +3,17 @@
 Executes the entire platform through a single command:
 1. Runs full automated test suite (34 unit & integration tests).
 2. Executes SAST security scan (Bandit static analysis).
-3. Optionally executes DAST dynamic security audit.
+3. Executes DAST dynamic web vulnerability & penetration audit (default).
 4. Initializes database and synchronizes benchmark intelligence data.
 5. Generates STIX 2.1 JSON threat feeds and Masked CSV exports.
-6. Prints evaluation metrics and launches the Streamlit interactive dashboard.
+6. Prints empirical accuracy and infrastructure reachability metrics.
+7. Automatically launches the Streamlit interactive review dashboard in browser.
 
 Usage:
-    python run.py              # Full run: Tests -> SAST -> DB -> Feeds -> Dashboard
-    python run.py --with-dast  # Include DAST dynamic web fuzzing audit
+    python run.py              # Full run: Tests -> SAST -> DAST -> DB -> Feeds -> Dashboard
+    python run.py --skip-dast  # Run tests, SAST, & dashboard without DAST audit
     python run.py --no-ui      # Run all stages and exit without opening browser
-    python run.py --fast       # Fast-track launch directly to dashboard
+    python run.py --fast       # Fast launch directly to dashboard without tests
 """
 from __future__ import annotations
 
@@ -34,14 +35,13 @@ from st.stix import export_stix  # noqa: E402
 
 def run_tests() -> bool:
     """Run automated unit & integration test suite."""
-    print("[1/6] 🧪 Running Automated Test Suite (pytest)...")
+    print("[1/7] 🧪 Running Automated Test Suite (pytest)...")
     res = subprocess.run(
         [sys.executable, "-m", "pytest", "tests/", "-q", "--tb=short"],
         capture_output=True,
         text=True,
     )
     if res.returncode == 0:
-        # Extract passed summary line
         last_line = res.stdout.strip().splitlines()[-1] if res.stdout.strip() else "34 passed"
         print(f"      ✓ {last_line}")
         return True
@@ -53,7 +53,7 @@ def run_tests() -> bool:
 
 def run_sast() -> bool:
     """Run Bandit static application security testing."""
-    print("\n[2/6] 🛡️  Running SAST Security Scan (Bandit)...")
+    print("\n[2/7] 🛡️  Running SAST Security Scan (Bandit)...")
     res = subprocess.run(
         [sys.executable, "-m", "bandit", "-c", "pyproject.toml", "-r", "src/", "app.py", "-q"],
         capture_output=True,
@@ -70,17 +70,22 @@ def run_sast() -> bool:
 
 def run_dast() -> bool:
     """Run Dynamic Application Security Testing."""
-    print("\n[DAST] 🔍 Running Dynamic Security Audit (scripts/run_dast.py)...")
+    print("\n[3/7] 🔍 Running DAST Dynamic Security Audit (scripts/run_dast.py)...")
     res = subprocess.run(
         [sys.executable, "scripts/run_dast.py"],
         capture_output=False,
     )
-    return res.returncode == 0
+    if res.returncode == 0:
+        print("      ✓ DAST dynamic audit passed: Zero web vulnerabilities detected.")
+        return True
+    else:
+        print("      ⚠️ DAST audit reported issues.")
+        return False
 
 
 def sync_database() -> int:
     """Verify and initialize SQLite database with benchmark data."""
-    print("\n[3/6] ⚙️  Synchronizing Database & Ingestion Engine...")
+    print("\n[4/7] ⚙️  Synchronizing Database & Ingestion Engine...")
     init_db()
     conn = get_conn()
     cur = conn.cursor()
@@ -102,7 +107,7 @@ def sync_database() -> int:
 
 def generate_feeds() -> tuple[Path, Path]:
     """Generate official STIX 2.1 and CSV intelligence feeds."""
-    print("\n[4/6] 📦 Generating Threat Intelligence Data Feeds...")
+    print("\n[5/7] 📦 Generating Threat Intelligence Data Feeds...")
     out_dir = Path("output")
     out_dir.mkdir(exist_ok=True)
 
@@ -119,7 +124,7 @@ def generate_feeds() -> tuple[Path, Path]:
 
 def print_metrics() -> None:
     """Print model evaluation metrics and infrastructure status."""
-    print("\n[5/6] 📊 Empirical Accuracy & Infrastructure Status:")
+    print("\n[6/7] 📊 Empirical Accuracy & Infrastructure Status:")
     metrics = evaluate()
     op = metrics.get("operational_status_counts", {})
     high_prec = metrics["precision_per_band"].get("high", {}).get("precision", 0) * 100
@@ -135,7 +140,7 @@ def print_metrics() -> None:
 
 def launch_dashboard() -> None:
     """Launch the 4-page Streamlit interactive dashboard."""
-    print("\n[6/6] 🚀 Launching Streamlit Interactive Dashboard...")
+    print("\n[7/7] 🚀 Launching Streamlit Interactive Dashboard...")
     print("      • URL: http://localhost:8501")
     print("      • Press Ctrl + C in this terminal to stop.")
     print("=" * 65 + "\n")
@@ -151,7 +156,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="SurfaceTrace-IN: Master Unified All-in-One Runner",
     )
-    parser.add_argument("--with-dast", action="store_true", help="Include DAST dynamic security audit")
+    parser.add_argument("--skip-dast", action="store_true", help="Skip DAST dynamic web audit")
     parser.add_argument("--no-ui", action="store_true", help="Run tests, security, & feeds without launching UI")
     parser.add_argument("--fast", action="store_true", help="Fast launch directly to dashboard without tests")
     args = parser.parse_args()
@@ -172,20 +177,20 @@ def main() -> None:
         if not sast_ok:
             print("⚠️ SAST reported potential issues. Review warnings above.")
 
-        # Optional DAST
-        if args.with_dast:
+        # Step 3: Run DAST scan (default unless --skip-dast)
+        if not args.skip_dast:
             run_dast()
 
-    # Step 3: Database sync
+    # Step 4: Database sync
     sync_database()
 
-    # Step 4: Threat Intelligence Feeds
+    # Step 5: Threat Intelligence Feeds
     generate_feeds()
 
-    # Step 5: Metrics Evaluation
+    # Step 6: Metrics Evaluation
     print_metrics()
 
-    # Step 6: Launch Dashboard (unless --no-ui)
+    # Step 7: Launch Dashboard (unless --no-ui)
     if args.no_ui:
         print("\n✓ All-in-one execution complete (--no-ui mode). System ready.")
     else:
