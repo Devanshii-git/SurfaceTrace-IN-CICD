@@ -5,7 +5,9 @@
 ### **Automated Surface-Web OSINT Pipeline & Review Dashboard for Dark-Web (`.onion`) Terrorism Footprints Targeting India**
 
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
-[![Tests Passing](https://img.shields.io/badge/Tests-28%2F28%20Passing-2EA44F?style=for-the-badge&logo=pytest&logoColor=white)](tests/)
+[![Tests Passing](https://img.shields.io/badge/Tests-34%2F34%20Passing-2EA44F?style=for-the-badge&logo=pytest&logoColor=white)](tests/)
+[![Threat Intel: STIX 2.1](https://img.shields.io/badge/Threat%20Intel-STIX%202.1-0080FF?style=for-the-badge&logo=oasis&logoColor=white)](src/st/stix.py)
+[![Surveillance: Continuous Daemon](https://img.shields.io/badge/Surveillance-24%2F7%20Daemon-10B981?style=for-the-badge&logo=clockify&logoColor=white)](src/st/cli.py)
 [![Code Style: Ruff](https://img.shields.io/badge/Code%20Style-Ruff-black?style=for-the-badge&logo=ruff&logoColor=white)](https://github.com/astral-sh/ruff)
 [![Architecture: SQLite WAL](https://img.shields.io/badge/Storage-SQLite%20WAL-E95420?style=for-the-badge&logo=sqlite&logoColor=white)](src/st/db.py)
 [![Dashboard: Streamlit](https://img.shields.io/badge/Dashboard-Streamlit%201.67-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)](app.py)
@@ -38,7 +40,7 @@
 
 ## 🏛️ System Architecture & End-to-End Pipeline
 
-The pipeline architecture decouples data flow across 6 automated stages through an embedded **SQLite Write-Ahead Logging (WAL) database** (`data/st.db`), enabling concurrent reader/writer execution with zero external DBMS overhead:
+The pipeline architecture decouples data flow across automated stages through an embedded **SQLite Write-Ahead Logging (WAL) database** (`data/st.db`), enabling concurrent reader/writer execution with zero external DBMS overhead:
 
 ```
 ┌─────────────────────────────────┐      ┌─────────────────────────────────┐      ┌─────────────────────────────────┐
@@ -50,10 +52,11 @@ The pipeline architecture decouples data flow across 6 automated stages through 
                                                                                                    │
                                                                                                    ▼
 ┌─────────────────────────────────┐      ┌─────────────────────────────────┐      ┌─────────────────────────────────┐
-│  6. DEVSECOPS & EVALUATION      │      │  5. ANALYST REVIEW DASHBOARD    │      │  4. THREAT SCORING ENGINE       │
-│  • 100.0% High Band Precision   │ ◄─── │  • Streamlit 3-page triage UI   │ ◄─── │  • Context Points (max 50)      │
-│  • Cohen's Kappa κ = 0.812      │      │  • Default address masking      │      │  • Doc Recurrence (max 25)      │
-│  • 28/28 Automated Pytest Suite │      │  • Live Relevant/Irrelevant     │      │  • Source Diversity (max 25)    │
+│  6. DEVSECOPS & SURVEILLANCE    │      │  5. ANALYST REVIEW & KNOWLEDGE  │      │  4. THREAT SCORING ENGINE       │
+│  • 100.0% High Band Precision   │ ◄─── │  • Streamlit 4-page triage UI   │ ◄─── │  • Context Points (max 50)      │
+│  • STIX 2.1 JSON Threat Feeds   │      │  • Cross-Web Knowledge Graph    │      │  • Doc Recurrence (max 25)      │
+│  • 24/7 Continuous Monitor      │      │  • Active vs. Down Donut Charts │      │  • Source Diversity (max 25)    │
+│  • 34/34 Automated Pytest Suite │      │  • Live Relevant/Irrelevant/Esc │      │  • Noise Penalty Clamping       │
 └─────────────────────────────────┘      └─────────────────────────────────┘      └─────────────────────────────────┘
 ```
 
@@ -74,9 +77,9 @@ flowchart TD
         S1["🌐 Stage 1: Multi-Source Collection<br/>• 24 Seed Research Papers<br/>• 40 Multi-Pillar Queries<br/>• Ahmia Clearnet Index<br/>• GitHub Repos & RSS Feeds"]:::collect
         S2["🛡️ Stage 2: Polite Fetching Engine<br/>• robots.txt Enforcer<br/>• 1s Domain Rate Limiter<br/>• HTML Cleaner (≤ 20k chars)"]:::fetch
         S3["🔐 Stage 3: Cryptographic Gate<br/>• Text Defanging (xyz[.]onion)<br/>• Ed25519 PubKey Extraction<br/>• SHA3-256 Checksum Validation<br/>• 300-char Context Snippet"]:::extract
-        S4["🎯 Stage 4: Threat Scoring Engine<br/>• Context Keyword Points (≤ 50)<br/>• Document Recurrence (≤ 25)<br/>• Source Diversity (≤ 25)<br/>• Noise Penalty Subtraction (-5)"]:::score
-        S5["🖥️ Stage 5: Analyst Review Dashboard<br/>• Streamlit 3-Page Interface<br/>• Default Address Masking<br/>• Unreviewed Triage Radio<br/>• Live Relevant/Irrelevant Action"]:::review
-        S6["⚙️ Stage 6: DevSecOps & Evaluation<br/>• High Band Precision: 100.0%<br/>• Cohen's Kappa: κ = 0.812<br/>• 28/28 Automated Test Suite<br/>• Docker Multi-Stage Build"]:::eval
+        S4["🎯 Stage 4: Threat Scoring Engine<br/>• Context Keyword Points (≤ 50)<br/>• Document Recurrence (≤ 25)<br/>• Source Diversity (≤ 25)<br/>• Operational Status Tagging"]:::score
+        S5["🖥️ Stage 5: Analyst Review & Graph<br/>• Streamlit 4-Page Interface<br/>• Interactive Network Graph<br/>• Active vs. Down Status Donut<br/>• STIX 2.1 Threat Intel Feeds"]:::review
+        S6["⚙️ Stage 6: DevSecOps & Surveillance<br/>• High Band Precision: 100.0%<br/>• 24/7 Monitor Daemon Loop<br/>• 34/34 Automated Test Suite<br/>• Docker Multi-Stage Build"]:::eval
     end
 
     DB[("💾 SQLite WAL Database<br/>(data/st.db)<br/>Single-Writer / Multi-Reader Concurrency")]:::db
@@ -105,7 +108,7 @@ Evaluating SurfaceTrace-IN against our verified benchmark dataset (**320 Ingeste
 | ⚪ **Low Priority Band Precision ($< 30$)** | **0.0%** | **0 Relevant / 10 Irrelevant** — Noise and entertainment terms demoted cleanly. |
 | 🤝 **Inter-Annotator Agreement (Cohen's Kappa)** | **$\kappa = 0.812$** | Near-perfect agreement across analysts on 20 shared double-blind leads. |
 | 🎯 **Shared Consensus Agreement** | **95.0%** | 19 of 20 benchmark leads unanimously agreed upon by all reviewers. |
-| 🧪 **DevSecOps Automated Test Suite** | **28 / 28 PASS** | Regression suite covering crypto math and WAL concurrency runs in **1.4s**. |
+| 🧪 **DevSecOps Automated Test Suite** | **34 / 34 PASS** | Full regression suite covering crypto math, STIX 2.1 feeds, 24/7 monitor, and network graph generation runs in **1.3s**. |
 
 ---
 
@@ -124,30 +127,40 @@ python -m streamlit run app.py
 │                                SURFACETRACE-IN DASHBOARD                               │
 ├────────────────────────────────────────────────────────────────────────────────────────┤
 │  [Sidebar] Reviewer: Analyst  |  [Toggle] Show Full Address (Team Only: Masked by def) │
-│  [Navigation]  🔘 1. Overview   ⚪ 2. Leads   ⚪ 3. Lead Detail                         │
+│  [Navigation]  🔘 1. Overview   ⚪ 2. Leads   ⚪ 3. Lead Detail   ⚪ 4. Network Graph   │
 ├────────────────────────────────────────────────────────────────────────────────────────┤
-│  PAGE 1: PIPELINE OVERVIEW                                                             │
+│  PAGE 1: PIPELINE & INFRASTRUCTURE OVERVIEW                                            │
 │  ┌──────────────────┐ ┌──────────────────┐ ┌──────────────────┐ ┌────────────────────┐ │
 │  │  320 Documents   │ │   269 Mentions   │ │    105 Leads     │ │  100/105 Reviewed  │ │
 │  └──────────────────┘ └──────────────────┘ └──────────────────┘ └────────────────────┘ │
-│  • Leads Distribution by Score Band (High: 57, Medium: 33, Low: 15)                    │
-│  • Ingested Documents by Source (Web: 105, Ahmia: 65, GitHub: 60, RSS: 55, Seed: 35)   │
+│  • Ahmia Infrastructure Status: 🟢 64 Active | 🔴 35 Taken Down | ⚖️ 6 Seized (61.0% Rate)│
+│  • Interactive Altair Donut Chart: Active vs. Taken Down with counts & percentages     │
+│  • Stacked Bar Distribution: Operational Status across High, Medium, Low Bands         │
+│  • Threat Intel Feeds: 📥 Download Masked Leads (CSV) | 🛡️ Export STIX 2.1 (JSON)     │
 ├────────────────────────────────────────────────────────────────────────────────────────┤
 │  PAGE 2: DISCOVERED LEADS CATALOG                                                      │
-│  • Filter Dropdowns: Band (All/High/Med/Low) | Status (All/New/Relevant/Irrelevant)    │
-│  • Substring Search: Filter by address fragment or keyword (e.g., 'Lashkar')           │
-│  • Safety Masking: Addresses masked by default (expyuzz5...); no clickable hyperlinks │
-│  • 1-Click Export: 📥 Export Masked CSV button for sanitized intelligence handoff      │
+│  • Multi-Parameter Filters: Score Band | Review Status | Operational Status (Active/Down)│
+│  • Substring Search: Filter by address fragment, reviewer, or investigative note       │
+│  • Safety Badges: 🟢 Active, 🔴 Taken Down, ⚖️ Seized with default masking (abcdefgh...)│
+│  • 1-Click Multi-Export: 📥 Export Masked CSV & 🛡️ Export STIX 2.1 JSON Feeds          │
 ├────────────────────────────────────────────────────────────────────────────────────────┤
 │  PAGE 3: LEAD DETAIL & HUMAN TRIAGE                                                    │
 │  • Triage Radio Quick-Filter: [All Leads]  [Unreviewed (new) Only]  [High Band Only]   │
-│  • Score Breakdown Cards: Final Score | Band | Doc Recurrence | Source Diversity       │
-│  • 300-Character Context Snippet: Surrounding text proof + Clearnet Source URL         │
-│  • State-Preserved Analyst Notes: Dynamic per-lead notes area (st.session_state)       │
+│  • Score Breakdown Cards: Final Score | Band | Status | Doc Frequency | Diversity      │
+│  • 300-Character Context Snippets: Surrounding text proof + Clearnet Source URLs       │
+│  • Operational Status Selector: Update passive reachability directly into database    │
 │  • Live Review Decision Buttons:                                                       │
 │    [ ✅ Relevant ]        ──► Marks lead verified threat; badge updates to 🟢          │
 │    [ ❌ Irrelevant ]      ──► Marks lead false positive; badge updates to 🔴           │
 │    [ 🚨 Escalate (Stop) ] ──► Triggers Rule 4 Stop Protocol; badge updates to 🚨       │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│  PAGE 4: CROSS-WEB THREAT KNOWLEDGE GRAPH                                              │
+│  • Interactive Canvas Force-Directed Network Graph with physics simulation             │
+│  • Entity-Relationship Visual Mapping: Clearnet Sources ──► Validated .onion Leads     │
+│  • Interactive Controls: Drag & drop nodes, scroll-wheel zoom, pan, hover tooltips    │
+│  • Color Coding: 🔴 High Band (≥60) | 🟠 Med Band (30-59) | 🟢 Low Band | 🔵 Sources   │
+│  • Corroboration Matrix: Altair breakdown of document count per collector pillar       │
+│  • 1-Click Graph Intelligence Export: 🛡️ STIX 2.1 JSON Bundle & 📥 Filtered CSV        │
 └────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -158,8 +171,8 @@ python -m streamlit run app.py
 ### 1. Installation & Environment Setup
 ```powershell
 # Clone repository
-git clone https://github.com/Shreyash10261/SurfaceTrace-IN.git
-cd SurfaceTrace-IN
+git clone https://github.com/Shreyash10261/SurfaceTrace-IN-CICD-.git
+cd SurfaceTrace-IN-CICD-
 
 # Create and activate virtual environment
 python -m venv .venv
@@ -171,20 +184,29 @@ pip install -r requirements.txt
 
 ### 2. Pipeline Execution Commands (Root `cli.py`)
 ```powershell
-# Run the complete automated test suite (28 tests)
+# Run the complete automated test suite (34 tests passing in ~1.3s)
 python -m pytest tests/
 
-# Evaluate pipeline accuracy and compare with baseline
+# Evaluate pipeline accuracy, precision per band, and operational status
 python cli.py evaluate
 
-# Launch the Streamlit analyst review dashboard
+# Launch the Streamlit analyst review dashboard (4 interactive pages)
 python -m streamlit run app.py
 
 # Export scored leads to masked CSV (output/leads.csv)
 python cli.py export --path output/leads.csv
 
+# Export leads as official OASIS STIX 2.1 JSON threat intelligence feed
+python cli.py export-stix --output output/threat_intel_stix.json --band high
+
+# Run continuous 24/7 automated surveillance daemon on scheduled timer
+python cli.py monitor --interval 3600 --alert-band high
+
 # Re-score all leads in database (preserves human analyst reviews)
 python cli.py score
+
+# Populate realistic demo leads & operational status metrics
+python cli.py seed-demo
 
 # Run complete pipeline end-to-end (Collect -> Fetch -> Extract -> Score)
 python cli.py run-all
