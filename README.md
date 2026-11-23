@@ -114,13 +114,13 @@ To ensure enterprise-grade security and supply-chain integrity, the GitHub Actio
 │  JOB 2: 🛡️ STATIC APPLICATION SECURITY TESTING (SAST)                                  │
 │  • Bandit AST Security Scanner: Scans for CWE-89 (SQLi), CWE-78 (Command Injection),   │
 │    insecure deserialization, and crypto misuse with custom pyproject.toml policy       │
-│  • Pip-Audit SCA Vulnerability Scanner: Validates all dependencies against PyPA/OSV    │
+│  • Pip-Audit SCA Vulnerability Scanner: Dependency CVE audit (baseline monitoring mode)│
 ├────────────────────────────────────────────────────────────────────────────────────────┤
 │  JOB 3: 🔍 DYNAMIC APPLICATION SECURITY TESTING (DAST)                                 │
 │  • Streamlit Headless Instance: Live isolated container target on port 8501            │
 │  • Native Fuzzing Engine (scripts/run_dast.py): Fuzzes XSS reflections, SQLi vectors,   │
 │    directory traversal (/../../etc/passwd), HTTP verb tampering, and 64KB overflows    │
-│  • OWASP ZAP Baseline Scan (zaproxy/action-baseline): Automated spider & active scan    │
+│  • OWASP ZAP Baseline Scan (zaproxy/action-baseline): Dynamic scan in baseline mode   │
 │    auditing security headers and application vulnerability surface with .zap/rules.tsv │
 └────────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -155,16 +155,17 @@ python run.py --skip-dast
 
 ## 📊 Empirical Results & Benchmark Performance
 
-Evaluating SurfaceTrace-IN against our verified benchmark dataset (**320 Ingested Documents, 269 Mentions, 105 Valid Tor v3 Leads**):
+Evaluating SurfaceTrace-IN against our controlled, reproducible synthetic benchmark dataset (**343 Documents across 5 Pillars, 284 Mentions, 105 Tor v3 Leads, $N = 98$ Binary-Evaluated Leads**, initialized via `src/st/demo_seed.py`, seed 42):
 
-| Operational Metric | Empirical Result | Scientific & Defense Significance |
+| Operational Metric | Benchmark Result | Scientific & Defense Significance |
 | :--- | :---: | :--- |
-| 🟢 **High Priority Band Precision ($\ge 60$)** | **100.0%** | **55 True Leads / 0 False Alarms** — Zero false positives in actionable tier. |
-| 🟡 **Medium Priority Band Precision ($30\text{--}59$)** | **75.8%** | 25 Relevant / 8 Irrelevant — Flags suspicious extremist chatter for human triage. |
-| ⚪ **Low Priority Band Precision ($< 30$)** | **0.0%** | **0 Relevant / 10 Irrelevant** — Noise and entertainment terms demoted cleanly. |
-| 🤝 **Inter-Annotator Agreement (Cohen's Kappa)** | **$\kappa = 0.812$** | Near-perfect agreement across analysts on 20 shared double-blind leads. |
-| 🎯 **Shared Consensus Agreement** | **95.0%** | 19 of 20 benchmark leads unanimously agreed upon by all reviewers. |
-| 🧪 **DevSecOps Automated Test Suite** | **34 / 34 PASS** | Full regression suite covering crypto math, STIX 2.1 feeds, 24/7 monitor, and network graph generation runs in **1.3s**. |
+| 🟢 **High Priority Band Precision ($\ge 60$)** | **100.0%** | **55 True Leads / 0 False Alarms** ($55/55$) — Zero false positives in actionable tier. |
+| 🟡 **Medium Priority Band Precision ($30\text{--}59$)** | **75.8%** | **25 Relevant / 8 Irrelevant** ($25/33$) — Flags suspicious extremist coordination for review. |
+| ⚪ **Low Priority Band Precision ($< 30$)** | **0.0%** | **0 Relevant / 10 Irrelevant** ($0/10$) — Ambient noise, pop culture, and tutorials demoted. |
+| 🎯 **Actionable Gate $F_1$-Score ($S \ge 30$)** | **95.24%** | $\text{Accuracy} = 91.84\%$, $\text{Recall} = 100.0\%$, $\text{Precision} = 90.91\%$ on $N = 98$ labeled leads. |
+| 📈 **Classification Discrimination (ROC-AUC)** | **0.9344** | Surpasses DocFreq ($0.9087$), Keyword ($0.8965$), and Source Diversity ($0.8521$) baselines. |
+| 🎯 **Top-K Triage Precision (Top-55 / Top-70)** | **100.0% / 95.7%** | Maintains 100% precision through Top-55; $67/70$ relevant leads at Top-70 rank. |
+| 🧪 **DevSecOps Automated Test Suite** | **34 / 34 PASS** | Full regression suite covering crypto math, STIX 2.1 feeds, 24/7 monitor, and network graph generation runs in **1.18s**. |
 
 ---
 
@@ -187,7 +188,7 @@ python -m streamlit run app.py
 ├────────────────────────────────────────────────────────────────────────────────────────┤
 │  PAGE 1: PIPELINE & INFRASTRUCTURE OVERVIEW                                            │
 │  ┌──────────────────┐ ┌──────────────────┐ ┌──────────────────┐ ┌────────────────────┐ │
-│  │  320 Documents   │ │   269 Mentions   │ │    105 Leads     │ │  100/105 Reviewed  │ │
+│  │  343 Documents   │ │   284 Mentions   │ │    105 Leads     │ │  100/105 Reviewed  │ │
 │  └──────────────────┘ └──────────────────┘ └──────────────────┘ └────────────────────┘ │
 │  • Ahmia Infrastructure Status: 🟢 64 Active | 🔴 35 Taken Down | ⚖️ 6 Seized (61.0% Rate)│
 │  • Interactive Altair Donut Chart: Active vs. Taken Down with counts & percentages     │
@@ -377,13 +378,14 @@ In addition to academic research papers, the pipeline architecture strictly comp
 
 ---
 
-## 👥 Project Team & Roles
+## 👥 Project Team & Faculty Mentorship
 
-| Team Member | Engineering Role |
-| :--- | :--- |
-| **Devanshi Jain** | Cryptographic Extraction, Threat Scoring & UI Engineer |
-| **Shivang Mangal** | OSINT Collection & Ingestion Pipeline Engineer |
-| **Shreyash Shivhare** | Platform Architecture & DevSecOps Engineer |
+| Team Member / Faculty | Engineering & Academic Role | Student ID / Designation | Institution |
+| :--- | :--- | :--- | :--- |
+| **Shivang Mangal** | OSINT Collection & Ingestion Pipeline Engineer | 500124202 (Batch – 2) | SOCS, UPES, Dehradun |
+| **Devanshi Jain** | Cryptographic Extraction, Threat Scoring & UI Engineer | 500123468 (Batch – 1) | SOCS, UPES, Dehradun |
+| **Shreyash Shivhare** | Platform Architecture & DevSecOps Engineer | 500122740 (Batch – 2) | SOCS, UPES, Dehradun |
+| **Dr. Priyanka Goel** | Faculty Project Supervisor & Mentor | Associate Professor | SOCS, UPES, Dehradun |
 
 ---
 
