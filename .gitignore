@@ -42,3 +42,4 @@ htmlcov/
 # Local personal documentation & reports
 docs/pipeline_overview_local.md
 *.docx
+*.pptx
