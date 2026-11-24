@@ -28,6 +28,8 @@ output/
 # IDE and OS
 .idea/
 .vscode/
+.streamlit/
+AppData/
 *.swp
 *.swo
 .DS_Store
