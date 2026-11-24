@@ -23,6 +23,7 @@ import argparse
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 # Ensure src is on sys.path
@@ -193,8 +194,8 @@ def launch_system(
     print("=" * 65 + "\n")
 
     env = os.environ.copy()
-    env["USERPROFILE"] = str(Path.cwd())
-    env["HOME"] = str(Path.cwd())
+    env["USERPROFILE"] = tempfile.gettempdir()
+    env["HOME"] = tempfile.gettempdir()
     cmd = [sys.executable, "-m", "streamlit", "run", "app.py"]
     try:
         subprocess.run(cmd, env=env)

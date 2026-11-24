@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from urllib.parse import quote
 
@@ -43,8 +44,8 @@ def run_dast_audit() -> bool:
     # 1. Start Streamlit in headless mode as subprocess
     env = os.environ.copy()
     env["PYTHONPATH"] = f"src{os.pathsep}."
-    env["USERPROFILE"] = os.getcwd()
-    env["HOME"] = os.getcwd()
+    env["USERPROFILE"] = tempfile.gettempdir()
+    env["HOME"] = tempfile.gettempdir()
     proc = subprocess.Popen(
         [
             sys.executable,
