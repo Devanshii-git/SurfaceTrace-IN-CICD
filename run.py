@@ -20,6 +20,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -191,9 +192,12 @@ def launch_system(
     print("   • Press Ctrl + C in this terminal to stop both dashboard & surveillance daemon.")
     print("=" * 65 + "\n")
 
+    env = os.environ.copy()
+    env["USERPROFILE"] = str(Path.cwd())
+    env["HOME"] = str(Path.cwd())
     cmd = [sys.executable, "-m", "streamlit", "run", "app.py"]
     try:
-        subprocess.run(cmd)
+        subprocess.run(cmd, env=env)
     except KeyboardInterrupt:
         print("\n[Shutdown] Stopping dashboard...")
     finally:

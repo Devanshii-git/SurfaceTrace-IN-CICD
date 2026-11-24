@@ -33,13 +33,18 @@ output/
 .DS_Store
 Thumbs.db
 
-# Test and lint cache
+# Test, lint, and temporary cache
 .coverage
 htmlcov/
 .pytest_cache/
 .ruff_cache/
+*.tmp
+*.temp
+*.bak
+*.orig
 
-# Local personal documentation & reports
+# Local deliverables and personal documentation
+Documents/
 docs/pipeline_overview_local.md
 *.docx
 *.pptx

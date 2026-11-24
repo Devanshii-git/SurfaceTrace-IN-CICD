@@ -43,6 +43,8 @@ def run_dast_audit() -> bool:
     # 1. Start Streamlit in headless mode as subprocess
     env = os.environ.copy()
     env["PYTHONPATH"] = f"src{os.pathsep}."
+    env["USERPROFILE"] = os.getcwd()
+    env["HOME"] = os.getcwd()
     proc = subprocess.Popen(
         [
             sys.executable,

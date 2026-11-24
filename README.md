@@ -47,7 +47,7 @@ The pipeline architecture decouples data flow across automated stages through an
 ```
 ┌─────────────────────────────────┐      ┌─────────────────────────────────┐      ┌─────────────────────────────────┐
 │  1. MULTI-SOURCE COLLECTION     │      │  2. POLITE INGESTION ENGINE     │      │  3. CRYPTOGRAPHIC MATH GATE     │
-│  • 24 Verified Seed Papers      │ ───► │  • robots.txt compliance        │ ───► │  • Obfuscation defanging        │
+│  • 23 Verified Seed Sources     │ ───► │  • robots.txt compliance        │ ───► │  • Obfuscation defanging        │
 │  • 40 Multi-Pillar Queries      │      │  • 1s domain rate limiting      │      │  • Ed25519 PubKey extraction    │
 │  • Web, Ahmia, GitHub, RSS      │      │  • Clean HTML cap (≤ 20k chars) │      │  • SHA3-256 Checksum validation │
 └─────────────────────────────────┘      └─────────────────────────────────┘      └─────────────────────────────────┘
@@ -76,7 +76,7 @@ flowchart TD
 
     subgraph Pipeline["SurfaceTrace-IN End-to-End OSINT Pipeline"]
         direction LR
-        S1["🌐 Stage 1: Multi-Source Collection<br/>• 24 Seed Research Papers<br/>• 40 Multi-Pillar Queries<br/>• Ahmia Clearnet Index<br/>• GitHub Repos & RSS Feeds"]:::collect
+        S1["🌐 Stage 1: Multi-Source Collection<br/>• 23 Seed Sources & Portals<br/>• 40 Multi-Pillar Queries<br/>• Ahmia Clearnet Index<br/>• GitHub Repos & RSS Feeds"]:::collect
         S2["🛡️ Stage 2: Polite Fetching Engine<br/>• robots.txt Enforcer<br/>• 1s Domain Rate Limiter<br/>• HTML Cleaner (≤ 20k chars)"]:::fetch
         S3["🔐 Stage 3: Cryptographic Gate<br/>• Text Defanging (xyz[.]onion)<br/>• Ed25519 PubKey Extraction<br/>• SHA3-256 Checksum Validation<br/>• 300-char Context Snippet"]:::extract
         S4["🎯 Stage 4: Threat Scoring Engine<br/>• Context Keyword Points (≤ 50)<br/>• Document Recurrence (≤ 25)<br/>• Source Diversity (≤ 25)<br/>• Operational Status Tagging"]:::score
@@ -184,7 +184,7 @@ python -m streamlit run app.py
 │                                SURFACETRACE-IN DASHBOARD                               │
 ├────────────────────────────────────────────────────────────────────────────────────────┤
 │  [Sidebar] Reviewer: Analyst  |  [Toggle] Show Full Address (Team Only: Masked by def) │
-│  [Navigation]  🔘 1. Overview   ⚪ 2. Leads   ⚪ 3. Lead Detail   ⚪ 4. Network Graph   │
+│  [Navigation]  🔘 1. Overview   ⚪ 2. Leads   ⚪ 3. Lead Detail   ⚪ 4. Threat Network Graph │
 ├────────────────────────────────────────────────────────────────────────────────────────┤
 │  PAGE 1: PIPELINE & INFRASTRUCTURE OVERVIEW                                            │
 │  ┌──────────────────┐ ┌──────────────────┐ ┌──────────────────┐ ┌────────────────────┐ │
