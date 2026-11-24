@@ -45,8 +45,5 @@ htmlcov/
 *.bak
 *.orig
 
-# Local deliverables and personal documentation
-Documents/
-docs/pipeline_overview_local.md
+# Temporary Word documents
 *.docx
-*.pptx
