@@ -121,6 +121,8 @@ _LIGHT_VARS = """
     --st-text: #0F172A;
     --st-muted: #475569;
     --st-border: #E2E8F0;
+    --st-border-strong: #94A3B8;
+    --st-toggle-bg: #CBD5E1;
     --st-accent: #2563EB;
     --st-btn-bg: #FFFFFF;
     --st-btn-text: #0F172A;
@@ -140,6 +142,8 @@ _DARK_VARS = """
     --st-text: #F8FAFC;
     --st-muted: #CBD5E1;
     --st-border: #334155;
+    --st-border-strong: #64748B;
+    --st-toggle-bg: #475569;
     --st-accent: #38BDF8;
     --st-btn-bg: #1E293B;
     --st-btn-text: #F8FAFC;
@@ -236,6 +240,7 @@ st.markdown(
     [data-testid="stTooltipHoverTarget"] svg {{
         color: var(--st-muted) !important;
         stroke: var(--st-muted) !important;
+        fill: none !important;
     }}
     code, pre,
     [data-testid="stMarkdownContainer"] code,
@@ -273,7 +278,7 @@ st.markdown(
         border: 1px solid var(--st-border) !important;
         border-top: 3px solid var(--st-accent) !important;
         border-radius: 10px;
-        padding: 14px 16px;
+        padding: 12px 12px;
         box-shadow: 0 2px 6px var(--st-shadow);
     }}
     [data-testid="stMetricLabel"],
@@ -283,6 +288,11 @@ st.markdown(
     [data-testid="stMetricLabel"] label {{
         color: var(--st-muted) !important;
         font-weight: 600 !important;
+        font-size: 0.84rem !important;
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        line-height: 1.25 !important;
     }}
     [data-testid="stMetricLabel"] svg {{
         color: var(--st-muted) !important;
@@ -292,6 +302,9 @@ st.markdown(
     [data-testid="stMetricValue"] > div {{
         color: var(--st-text) !important;
         font-weight: 700 !important;
+        font-size: 1.45rem !important;
+        white-space: normal !important;
+        overflow: visible !important;
     }}
     .stButton > button, .stDownloadButton > button {{
         background-color: var(--st-btn-bg) !important;
@@ -322,15 +335,69 @@ st.markdown(
         border-radius: 8px;
     }}
     div[data-baseweb="select"] > div,
-    div[data-baseweb="select"] > div > div,
     div[data-baseweb="base-input"],
     div[data-baseweb="base-input"] > div,
     div[data-baseweb="textarea"],
     div[data-baseweb="textarea"] > div,
+    [data-testid="stSelectbox"] > div:last-child > div,
+    [data-testid="stMultiSelect"] > div:last-child > div,
+    [data-testid="stMultiSelectTagsContainer"],
     input, textarea {{
         background-color: var(--st-input-bg) !important;
         color: var(--st-text) !important;
         border-color: var(--st-border) !important;
+    }}
+    [data-testid="stSelectbox"] button[aria-label="Open"],
+    [data-testid="stSelectbox"] button[aria-label="Clear value"],
+    [data-testid="stMultiSelect"] button[aria-label="Open"],
+    [data-testid="stMultiSelect"] button[aria-label="Clear value"] {{
+        background-color: var(--st-input-bg) !important;
+        color: var(--st-text) !important;
+    }}
+    [data-testid="stSelectbox"] button svg,
+    [data-testid="stMultiSelect"] button svg {{
+        color: var(--st-text) !important;
+        fill: var(--st-text) !important;
+    }}
+    [data-testid="stMultiSelect"] > div:last-child > div {{
+        height: auto !important;
+        min-height: 40px !important;
+    }}
+    [data-testid="stMultiSelectTagsContainer"],
+    [data-testid="stMultiSelectTagsContainer"] > span {{
+        display: flex !important;
+        flex-wrap: wrap !important;
+        gap: 4px !important;
+        overflow: visible !important;
+        height: auto !important;
+    }}
+    [data-testid="stMultiSelectTagsContainer"] input {{
+        min-width: 24px !important;
+        background-color: transparent !important;
+    }}
+    [data-testid="stMultiSelectTagsContainer"] span[data-tag] {{
+        background-color: #2563EB !important;
+        color: #FFFFFF !important;
+        flex-shrink: 0 !important;
+        max-width: none !important;
+    }}
+    [data-testid="stMultiSelectTagsContainer"] span[data-tag] * {{
+        color: #FFFFFF !important;
+        fill: #FFFFFF !important;
+    }}
+    div[data-baseweb="select"] > div > div:first-child {{
+        background-color: transparent !important;
+        color: var(--st-text) !important;
+        flex-wrap: wrap !important;
+        gap: 4px !important;
+    }}
+    div[data-baseweb="select"] > div > div:last-child {{
+        background-color: var(--st-input-bg) !important;
+        color: var(--st-text) !important;
+    }}
+    input::placeholder, textarea::placeholder {{
+        color: var(--st-muted) !important;
+        opacity: 0.78 !important;
     }}
     div[data-baseweb="select"] input,
     div[data-baseweb="select"] svg {{
@@ -348,14 +415,33 @@ st.markdown(
     }}
     div[data-baseweb="popover"],
     div[data-baseweb="popover"] > div,
+    div[data-baseweb="popover"] ul,
     div[data-baseweb="menu"],
+    [data-testid="stSelectboxVirtualDropdown"],
+    [data-testid="stSelectboxVirtualDropdown"] *,
+    [data-testid="stMultiSelectDropdown"],
+    [data-testid="stMultiSelectDropdown"] *,
     ul[role="listbox"],
-    li[role="option"] {{
+    [role="listbox"],
+    [role="option"],
+    li[role="option"],
+    li[role="option"] > div,
+    li[role="option"] span {{
         background-color: var(--st-card) !important;
         color: var(--st-text) !important;
     }}
+    [role="option"]:hover,
+    [role="option"]:hover *,
+    [role="option"][aria-selected="true"],
+    [role="option"][aria-selected="true"] *,
+    [role="option"][data-focused="true"],
+    [role="option"][data-focused="true"] *,
     li[role="option"]:hover,
-    li[role="option"][aria-selected="true"] {{
+    li[role="option"]:hover > div,
+    li[role="option"]:hover span,
+    li[role="option"][aria-selected="true"],
+    li[role="option"][aria-selected="true"] > div,
+    li[role="option"][aria-selected="true"] span {{
         background-color: var(--st-hover) !important;
         color: var(--st-text) !important;
     }}
@@ -369,8 +455,25 @@ st.markdown(
         border-radius: 8px;
         overflow: hidden;
     }}
-    div[data-baseweb="radio"] > div:first-child {{
-        border-color: var(--st-muted) !important;
+    [data-testid="stCheckbox"] div:has(> div:empty):not([data-testid="stWidgetLabel"]) {{
+        background-color: var(--st-toggle-bg) !important;
+        border: 1px solid var(--st-border-strong) !important;
+    }}
+    [data-testid="stCheckbox"] div:has(> div:empty):not([data-testid="stWidgetLabel"]) > div {{
+        background-color: #FFFFFF !important;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25) !important;
+    }}
+    [data-testid="stCheckbox"]:has(input:checked) div:has(> div:empty):not([data-testid="stWidgetLabel"]) {{
+        background-color: var(--st-accent) !important;
+        border-color: var(--st-accent) !important;
+    }}
+    [data-testid="stRadioOption"] > div > div:first-child {{
+        background-color: var(--st-input-bg) !important;
+        border: 1.5px solid var(--st-border-strong) !important;
+    }}
+    [data-testid="stRadioOption"]:has(input:checked) > div > div:first-child {{
+        background-color: var(--st-accent) !important;
+        border-color: var(--st-accent) !important;
     }}
     hr {{
         border-color: var(--st-border) !important;
