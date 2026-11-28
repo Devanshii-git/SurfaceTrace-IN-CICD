@@ -43,7 +43,7 @@ from st.volatility import (  # noqa: E402
     record_status_snapshot,
 )
 
-LOGO_PATH = Path(__file__).resolve().parent / "assets" / "logo.png"
+LOGO_PATH = Path(__file__).resolve().parent / "Assets" / "logo.png"
 
 st.set_page_config(
     page_title="SurfaceTrace-IN Dashboard",

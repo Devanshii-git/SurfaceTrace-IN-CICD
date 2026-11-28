@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/logo.png" alt="SurfaceTrace-IN Logo" width="140" />
+<img src="Assets/logo.png" alt="SurfaceTrace-IN Logo" width="140" />
 
 # SurfaceTrace-IN
 
