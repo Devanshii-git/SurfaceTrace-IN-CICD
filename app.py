@@ -33,6 +33,7 @@ import streamlit.components.v1 as components  # noqa: E402
 from st.graph import build_graph_data, render_interactive_network_html  # noqa: E402
 from st.scheduler import (  # noqa: E402
     AUTO_FETCH_INTERVAL_SECONDS,
+    get_scheduler_status,
     start_background_scheduler,
 )
 from st.stix import generate_stix_bundle  # noqa: E402
@@ -158,22 +159,38 @@ st.markdown(
     f"""
     <style>
     {_root_css}
-    .stApp, [data-testid="stAppViewContainer"], header[data-testid="stHeader"] {{
+    html, body, .stApp,
+    [data-testid="stAppViewContainer"],
+    [data-testid="stMain"],
+    [data-testid="stMainBlockContainer"],
+    header[data-testid="stHeader"] {{
         background-color: var(--st-bg) !important;
         color: var(--st-text) !important;
     }}
     header[data-testid="stHeader"] button,
     header[data-testid="stHeader"] svg {{
         color: var(--st-text) !important;
+        fill: var(--st-text) !important;
     }}
     section[data-testid="stSidebar"],
-    section[data-testid="stSidebar"] > div {{
+    section[data-testid="stSidebar"] > div,
+    [data-testid="stSidebarContent"],
+    [data-testid="stSidebarHeader"] {{
         background-color: var(--st-sidebar) !important;
         border-right: 1px solid var(--st-border) !important;
+        color: var(--st-text) !important;
+    }}
+    section[data-testid="stSidebar"] h1,
+    section[data-testid="stSidebar"] h2,
+    section[data-testid="stSidebar"] h3,
+    section[data-testid="stSidebar"] p,
+    section[data-testid="stSidebar"] label,
+    section[data-testid="stSidebar"] strong {{
+        color: var(--st-text) !important;
     }}
     .stMarkdown h1, .stMarkdown h2, .stMarkdown h3,
     .stMarkdown h4, .stMarkdown h5, .stMarkdown h6,
-    .stMarkdown p, .stMarkdown li,
+    .stMarkdown p, .stMarkdown li, .stMarkdown strong, .stMarkdown em,
     [data-testid="stHeadingWithActionElements"] h1,
     [data-testid="stHeadingWithActionElements"] h2,
     [data-testid="stHeadingWithActionElements"] h3,
@@ -181,7 +198,9 @@ st.markdown(
     [data-testid="stWidgetLabel"] p,
     [data-testid="stWidgetLabel"] label,
     div[role="radiogroup"] label p,
-    div[data-testid="stExpander"] summary p {{
+    div[data-testid="stCheckbox"] label p,
+    div[data-testid="stExpander"] summary p,
+    div[data-testid="stExpander"] summary svg {{
         color: var(--st-text) !important;
     }}
     code, pre {{
@@ -190,14 +209,27 @@ st.markdown(
         border: 1px solid var(--st-border) !important;
         border-radius: 5px;
     }}
-    div[data-testid="stAlert"] {{
+    [data-testid="stAlert"],
+    [data-testid="stAlertContainer"],
+    div[role="alert"],
+    div[role="status"] {{
         background-color: var(--st-alert-bg) !important;
-        border: 1px solid var(--st-alert-border) !important;
-        border-radius: 8px;
-    }}
-    div[data-testid="stAlert"] p,
-    div[data-testid="stAlert"] li {{
+        border-color: var(--st-alert-border) !important;
         color: var(--st-text) !important;
+        border-radius: 8px !important;
+    }}
+    [data-testid="stAlert"] p,
+    [data-testid="stAlert"] li,
+    [data-testid="stAlert"] strong,
+    [data-testid="stAlertContainer"] p,
+    [data-testid="stAlertContainer"] li,
+    [data-testid="stAlertContainer"] strong,
+    [data-testid="stAlertContainer"] div {{
+        color: var(--st-text) !important;
+    }}
+    [data-testid="stAlertContainer"] code {{
+        background-color: var(--st-code-bg) !important;
+        color: var(--st-code-text) !important;
     }}
     div[data-testid="stMetric"] {{
         background-color: var(--st-card) !important;
@@ -234,13 +266,21 @@ st.markdown(
     .stButton > button:hover p, .stDownloadButton > button:hover p {{
         color: var(--st-accent) !important;
     }}
-    div[data-testid="stExpander"] {{
+    div[data-testid="stExpander"],
+    div[data-testid="stExpander"] details,
+    div[data-testid="stExpander"] summary,
+    [data-testid="stExpanderDetails"] {{
         background-color: var(--st-card) !important;
-        border: 1px solid var(--st-border) !important;
+        border-color: var(--st-border) !important;
+        color: var(--st-text) !important;
         border-radius: 8px;
     }}
     div[data-baseweb="select"] > div,
+    div[data-baseweb="select"] > div > div,
+    div[data-baseweb="base-input"],
     div[data-baseweb="base-input"] > div,
+    div[data-baseweb="textarea"],
+    div[data-baseweb="textarea"] > div,
     input, textarea {{
         background-color: var(--st-input-bg) !important;
         color: var(--st-text) !important;
@@ -250,9 +290,6 @@ st.markdown(
     div[data-baseweb="select"] svg {{
         color: var(--st-text) !important;
         fill: var(--st-text) !important;
-    }}
-    div[data-baseweb="select"] > div > div {{
-        color: var(--st-text) !important;
     }}
     span[data-baseweb="tag"] {{
         background-color: #2563EB !important;
@@ -264,6 +301,7 @@ st.markdown(
         fill: #FFFFFF !important;
     }}
     div[data-baseweb="popover"],
+    div[data-baseweb="popover"] > div,
     div[data-baseweb="menu"],
     ul[role="listbox"],
     li[role="option"] {{
@@ -284,6 +322,9 @@ st.markdown(
         border: 1px solid var(--st-border) !important;
         border-radius: 8px;
         overflow: hidden;
+    }}
+    div[data-baseweb="radio"] > div:first-child {{
+        border-color: var(--st-muted) !important;
     }}
     hr {{
         border-color: var(--st-border) !important;
@@ -335,19 +376,181 @@ _bg_scheduler_active = _ensure_auto_fetch_daemon()
 
 conn = get_connection()
 
-# Show subtle auto-fetch status in sidebar without changing page layouts
-try:
-    _cur = conn.cursor()
-    _cur.execute("SELECT MAX(started_at) FROM runs WHERE stage = 'collect'")
-    _last_collect = _cur.fetchone()[0]
-except Exception:
-    _last_collect = None
+# Digital Refresh Clock & Auto-Fetch Status Widget in Sidebar
+_sched = get_scheduler_status(interval=AUTO_FETCH_INTERVAL_SECONDS)
+_last_iso = _sched.get("last_refresh_at") or ""
+_next_iso = _sched.get("next_refresh_at") or ""
+_is_active = _sched.get("active", True)
 
-if os.environ.get("ST_DISABLE_BG_FETCH") == "1":
-    st.sidebar.caption("🛰️ **Auto-Fetch:** Paused (`--no-monitor`)")
+if theme_mode == "☀️ Light":
+    _clk_root_css = ":root { --c-bg:#FFFFFF;--c-border:#CBD5E1;--c-text:#0F172A;--c-muted:#475569;--c-accent:#2563EB;--c-digit-bg:#F1F5F9;--c-green:#10B981; }"
+elif theme_mode == "🌙 Dark":
+    _clk_root_css = ":root { --c-bg:#0F172A;--c-border:#334155;--c-text:#F8FAFC;--c-muted:#94A3B8;--c-accent:#38BDF8;--c-digit-bg:#1E293B;--c-green:#34D399; }"
 else:
-    _last_str = _last_collect[:16].replace("T", " ") + " UTC" if _last_collect else "Scheduled"
-    st.sidebar.caption(f"🛰️ **Auto-Fetch:** Active every **30 mins** (`{_last_str}`)")
+    _clk_root_css = (
+        ":root { --c-bg:#FFFFFF;--c-border:#CBD5E1;--c-text:#0F172A;--c-muted:#475569;--c-accent:#2563EB;--c-digit-bg:#F1F5F9;--c-green:#10B981; } "
+        "@media (prefers-color-scheme: dark) { "
+        ":root { --c-bg:#0F172A;--c-border:#334155;--c-text:#F8FAFC;--c-muted:#94A3B8;--c-accent:#38BDF8;--c-digit-bg:#1E293B;--c-green:#34D399; } "
+        "}"
+    )
+
+_last_fmt = _last_iso[:19].replace("T", " ") + " UTC" if _last_iso else "Pending initial scan"
+_status_badge = "LIVE • 30m" if _is_active else "PAUSED"
+_dot_color = "#10B981" if _is_active else "#94A3B8"
+
+_clock_html = f"""
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  {_clk_root_css}
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  body {{ background: transparent; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }}
+  .clock-card {{
+    background: var(--c-bg);
+    border: 1px solid var(--c-border);
+    border-top: 3px solid var(--c-accent);
+    border-radius: 10px;
+    padding: 10px 12px;
+    color: var(--c-text);
+  }}
+  .top-row {{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+  }}
+  .title {{
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--c-muted);
+    text-transform: uppercase;
+  }}
+  .badge {{
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--c-green);
+  }}
+  .dot {{
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: {_dot_color};
+    animation: pulse 1.6s infinite;
+  }}
+  @keyframes pulse {{
+    0%, 100% {{ opacity: 1; }}
+    50% {{ opacity: 0.35; }}
+  }}
+  .digit-box {{
+    background: var(--c-digit-bg);
+    border: 1px solid var(--c-border);
+    border-radius: 7px;
+    padding: 7px 10px;
+    text-align: center;
+    margin-bottom: 7px;
+  }}
+  .digit-label {{
+    font-size: 9.5px;
+    font-weight: 600;
+    color: var(--c-muted);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin-bottom: 2px;
+  }}
+  .digits {{
+    font-family: "JetBrains Mono", "Consolas", "Courier New", monospace;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--c-accent);
+  }}
+  .bar-bg {{
+    width: 100%;
+    height: 4px;
+    background: var(--c-border);
+    border-radius: 3px;
+    overflow: hidden;
+    margin-bottom: 7px;
+  }}
+  .bar-fill {{
+    height: 100%;
+    width: 0%;
+    background: var(--c-accent);
+    transition: width 0.5s linear;
+  }}
+  .last-row {{
+    font-size: 10.5px;
+    color: var(--c-muted);
+    line-height: 1.35;
+  }}
+  .last-ts {{
+    font-family: "JetBrains Mono", "Consolas", monospace;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--c-text);
+  }}
+</style>
+</head>
+<body>
+  <div class="clock-card">
+    <div class="top-row">
+      <span class="title">🛰️ Auto-Fetch</span>
+      <span class="badge"><span class="dot"></span>{_status_badge}</span>
+    </div>
+    <div class="digit-box">
+      <div class="digit-label">Next Refresh In</div>
+      <div class="digits" id="timer">--:--</div>
+    </div>
+    <div class="bar-bg"><div class="bar-fill" id="progress"></div></div>
+    <div class="last-row">
+      Last Refresh:<br/>
+      <span class="last-ts" id="last-ts">{_last_fmt}</span>
+    </div>
+  </div>
+  <script>
+    const active = {str(_is_active).lower()};
+    const intervalSec = {int(AUTO_FETCH_INTERVAL_SECONDS)};
+    const nextIso = "{_next_iso}";
+    let nextMs = nextIso ? Date.parse(nextIso) : (Date.now() + intervalSec * 1000);
+
+    function pad(n) {{ return n < 10 ? "0" + n : "" + n; }}
+
+    function tick() {{
+      const el = document.getElementById("timer");
+      const bar = document.getElementById("progress");
+      if (!active) {{
+        el.textContent = "PAUSED";
+        bar.style.width = "0%";
+        return;
+      }}
+      let rem = Math.floor((nextMs - Date.now()) / 1000);
+      if (rem <= 0) {{
+        el.textContent = "00:00";
+        bar.style.width = "100%";
+        nextMs = Date.now() + intervalSec * 1000;
+        return;
+      }}
+      const mins = Math.floor(rem / 60);
+      const secs = rem % 60;
+      el.textContent = pad(mins) + ":" + pad(secs);
+      const elapsedPct = Math.min(100, Math.max(0, ((intervalSec - rem) / intervalSec) * 100));
+      bar.style.width = elapsedPct.toFixed(1) + "%";
+    }}
+
+    tick();
+    setInterval(tick, 1000);
+  </script>
+</body>
+</html>
+"""
+
+with st.sidebar:
+    components.html(_clock_html, height=152, scrolling=False)
 
 
 # --- Page 1: Overview ---

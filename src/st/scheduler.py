@@ -27,6 +27,8 @@ AUTO_FETCH_INTERVAL_SECONDS = 1800  # 30 minutes
 _SCHEDULER_LOCK = threading.Lock()
 _SCHEDULER_THREAD: threading.Thread | None = None
 _STOP_EVENT = threading.Event()
+_NEXT_REFRESH_AT: datetime | None = None
+_LAST_REFRESH_AT: datetime | None = None
 
 logger = logging.getLogger("st.scheduler")
 
@@ -98,21 +100,24 @@ def run_fetch_cycle(
         except Exception:
             pass
 
+    global _LAST_REFRESH_AT
+    _LAST_REFRESH_AT = datetime.now(timezone.utc)
+
     return {
         "collected": collected,
         "fetched": fetched,
         "extracted": extracted,
         "scored": scored,
         "snapshots": snapshots,
-        "finished_at": datetime.now(timezone.utc).isoformat(),
+        "finished_at": _LAST_REFRESH_AT.isoformat(),
     }
 
 
-def _seconds_since_last_collect() -> float | None:
+def _last_collect_dt() -> datetime | None:
     try:
         conn = get_conn()
         cur = conn.cursor()
-        cur.execute("SELECT MAX(started_at) FROM runs WHERE stage = 'collect'")
+        cur.execute("SELECT COALESCE(MAX(finished_at), MAX(started_at)) FROM runs WHERE stage = 'collect'")
         row = cur.fetchone()
         conn.close()
         if not row or not row[0]:
@@ -121,13 +126,60 @@ def _seconds_since_last_collect() -> float | None:
         last_dt = datetime.fromisoformat(ts)
         if last_dt.tzinfo is None:
             last_dt = last_dt.replace(tzinfo=timezone.utc)
-        return max(0.0, (datetime.now(timezone.utc) - last_dt).total_seconds())
+        return last_dt
     except Exception:
         return None
 
 
+def _seconds_since_last_collect() -> float | None:
+    last_dt = _last_collect_dt()
+    if last_dt is None:
+        return None
+    return max(0.0, (datetime.now(timezone.utc) - last_dt).total_seconds())
+
+
+def get_scheduler_status(interval: int = AUTO_FETCH_INTERVAL_SECONDS) -> dict[str, Any]:
+    """Return auto-fetch status, last refresh timestamp, and next scheduled refresh time."""
+    from datetime import timedelta
+
+    now = datetime.now(timezone.utc)
+    disabled = os.environ.get("ST_DISABLE_BG_FETCH") == "1"
+    last_dt = _LAST_REFRESH_AT or _last_collect_dt()
+
+    if disabled:
+        return {
+            "active": False,
+            "interval_seconds": interval,
+            "last_refresh_at": last_dt.isoformat() if last_dt else None,
+            "next_refresh_at": None,
+        }
+
+    next_dt = _NEXT_REFRESH_AT
+    if next_dt is None or next_dt <= now:
+        if last_dt is not None:
+            candidate = last_dt + timedelta(seconds=interval)
+            if candidate > now:
+                next_dt = candidate
+            else:
+                next_dt = now + timedelta(seconds=interval)
+        else:
+            next_dt = now + timedelta(seconds=interval)
+
+    return {
+        "active": True,
+        "interval_seconds": interval,
+        "last_refresh_at": last_dt.isoformat() if last_dt else None,
+        "next_refresh_at": next_dt.isoformat(),
+    }
+
+
 def _scheduler_loop(interval: int, limit: int) -> None:
+    from datetime import timedelta
+
+    global _NEXT_REFRESH_AT
+
     # Brief startup wait so UI / server finishes initializing first
+    _NEXT_REFRESH_AT = datetime.now(timezone.utc) + timedelta(seconds=15)
     if _STOP_EVENT.wait(timeout=15):
         return
 
@@ -135,6 +187,7 @@ def _scheduler_loop(interval: int, limit: int) -> None:
         elapsed = _seconds_since_last_collect()
         if elapsed is not None and elapsed < interval:
             wait_sec = max(1.0, interval - elapsed)
+            _NEXT_REFRESH_AT = datetime.now(timezone.utc) + timedelta(seconds=wait_sec)
             if _STOP_EVENT.wait(timeout=wait_sec):
                 break
 
@@ -143,6 +196,7 @@ def _scheduler_loop(interval: int, limit: int) -> None:
         except Exception as exc:
             logger.warning("Auto-fetch cycle encountered an error: %s", exc)
 
+        _NEXT_REFRESH_AT = datetime.now(timezone.utc) + timedelta(seconds=interval)
         if _STOP_EVENT.wait(timeout=interval):
             break
 

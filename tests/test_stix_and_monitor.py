@@ -142,7 +142,12 @@ def test_cli_monitor_single_cycle(tmp_path: Path, mock_stix_db: Path, monkeypatc
 
 
 def test_auto_fetch_scheduler_30min_default(tmp_path: Path, mock_stix_db: Path, monkeypatch: pytest.MonkeyPatch):
-    from st.scheduler import AUTO_FETCH_INTERVAL_SECONDS, run_fetch_cycle, start_background_scheduler
+    from st.scheduler import (
+        AUTO_FETCH_INTERVAL_SECONDS,
+        get_scheduler_status,
+        run_fetch_cycle,
+        start_background_scheduler,
+    )
 
     assert AUTO_FETCH_INTERVAL_SECONDS == 1800
 
@@ -156,8 +161,16 @@ def test_auto_fetch_scheduler_30min_default(tmp_path: Path, mock_stix_db: Path, 
     res = run_fetch_cycle(source="seed", limit=5, refresh_exports=False)
     assert res["snapshots"] == 3
 
+    status = get_scheduler_status()
+    assert status["active"] is True
+    assert status["interval_seconds"] == 1800
+    assert status["last_refresh_at"] is not None
+    assert status["next_refresh_at"] is not None
+
     monkeypatch.setenv("ST_DISABLE_BG_FETCH", "1")
     assert start_background_scheduler() is None
+    paused = get_scheduler_status()
+    assert paused["active"] is False
     monkeypatch.delenv("ST_DISABLE_BG_FETCH")
     monkeypatch.setenv("ST_EXTERNAL_MONITOR", "1")
     assert start_background_scheduler() is None
