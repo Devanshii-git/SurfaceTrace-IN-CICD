@@ -5,7 +5,7 @@
 ### **Automated Surface-Web OSINT Pipeline & Review Dashboard for Dark-Web (`.onion`) Terrorism Footprints Targeting India**
 
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
-[![Tests Passing](https://img.shields.io/badge/Tests-34%2F34%20Passing-2EA44F?style=for-the-badge&logo=pytest&logoColor=white)](tests/)
+[![Tests Passing](https://img.shields.io/badge/Tests-39%2F39%20Passing-2EA44F?style=for-the-badge&logo=pytest&logoColor=white)](tests/)
 [![CI/CD: GitHub Actions](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 [![Security: SAST & DAST](https://img.shields.io/badge/Security-SAST%20%26%20DAST-success?style=for-the-badge&logo=owasp&logoColor=white)](#-cicd-devsecops-integration-sast--dast)
 [![Threat Intel: STIX 2.1](https://img.shields.io/badge/Threat%20Intel-STIX%202.1-0080FF?style=for-the-badge&logo=oasis&logoColor=white)](src/st/stix.py)
@@ -55,10 +55,10 @@ The pipeline architecture decouples data flow across automated stages through an
                                                                                                    ▼
 ┌─────────────────────────────────┐      ┌─────────────────────────────────┐      ┌─────────────────────────────────┐
 │  6. DEVSECOPS & SURVEILLANCE    │      │  5. ANALYST REVIEW & KNOWLEDGE  │      │  4. THREAT SCORING ENGINE       │
-│  • 100.0% High Band Precision   │ ◄─── │  • Streamlit 4-page triage UI   │ ◄─── │  • Context Points (max 50)      │
+│  • 100.0% High Band Precision   │ ◄─── │  • Streamlit 5-page triage UI   │ ◄─── │  • Context Points (max 50)      │
 │  • STIX 2.1 JSON Threat Feeds   │      │  • Cross-Web Knowledge Graph    │      │  • Doc Recurrence (max 25)      │
-│  • 24/7 Continuous Monitor      │      │  • Active vs. Down Donut Charts │      │  • Source Diversity (max 25)    │
-│  • 34/34 Automated Pytest Suite │      │  • Live Relevant/Irrelevant/Esc │      │  • Noise Penalty Clamping       │
+│  • 24/7 Continuous Monitor (30m)│      │  • Volatility & Decay Tracker   │      │  • Source Diversity (max 25)    │
+│  • 39/39 Automated Pytest Suite │      │  • Live Relevant/Irrelevant/Esc │      │  • Noise Penalty Clamping       │
 └─────────────────────────────────┘      └─────────────────────────────────┘      └─────────────────────────────────┘
 ```
 
@@ -80,8 +80,8 @@ flowchart TD
         S2["🛡️ Stage 2: Polite Fetching Engine<br/>• robots.txt Enforcer<br/>• 1s Domain Rate Limiter<br/>• HTML Cleaner (≤ 20k chars)"]:::fetch
         S3["🔐 Stage 3: Cryptographic Gate<br/>• Text Defanging (xyz[.]onion)<br/>• Ed25519 PubKey Extraction<br/>• SHA3-256 Checksum Validation<br/>• 300-char Context Snippet"]:::extract
         S4["🎯 Stage 4: Threat Scoring Engine<br/>• Context Keyword Points (≤ 50)<br/>• Document Recurrence (≤ 25)<br/>• Source Diversity (≤ 25)<br/>• Operational Status Tagging"]:::score
-        S5["🖥️ Stage 5: Analyst Review & Graph<br/>• Streamlit 4-Page Interface<br/>• Interactive Network Graph<br/>• Active vs. Down Status Donut<br/>• STIX 2.1 Threat Intel Feeds"]:::review
-        S6["⚙️ Stage 6: DevSecOps & Surveillance<br/>• High Band Precision: 100.0%<br/>• 24/7 Monitor Daemon Loop<br/>• 34/34 Automated Test Suite<br/>• Docker Multi-Stage Build"]:::eval
+        S5["🖥️ Stage 5: Analyst Review & Graph<br/>• Streamlit 5-Page Interface<br/>• Interactive Network Graph<br/>• Volatility & Decay Tracker<br/>• STIX 2.1 Threat Intel Feeds"]:::review
+        S6["⚙️ Stage 6: DevSecOps & Surveillance<br/>• High Band Precision: 100.0%<br/>• 24/7 Monitor Daemon (30-min loop)<br/>• 39/39 Automated Test Suite<br/>• Docker Multi-Stage Build"]:::eval
     end
 
     DB[("💾 SQLite WAL Database<br/>(data/st.db)<br/>Single-Writer / Multi-Reader Concurrency")]:::db
@@ -109,7 +109,7 @@ To ensure enterprise-grade security and supply-chain integrity, the GitHub Actio
 ├────────────────────────────────────────────────────────────────────────────────────────┤
 │  JOB 1: 🧪 UNIT & INTEGRATION TESTING                                                  │
 │  • Ruff Lint & Formatting Check: 0 errors across src/, tests/, app.py, cli.py, scripts │
-│  • Pytest Test Suite: 34 / 34 passing in ~1.3s (Ed25519 math, STIX, monitor, graph)    │
+│  • Pytest Test Suite: 39 / 39 passing in ~1.8s (Ed25519, STIX, monitor, graph, volatility)│
 ├────────────────────────────────────────────────────────────────────────────────────────┤
 │  JOB 2: 🛡️ STATIC APPLICATION SECURITY TESTING (SAST)                                  │
 │  • Bandit AST Security Scanner: Scans for CWE-89 (SQLi), CWE-78 (Command Injection),   │
@@ -165,7 +165,7 @@ Evaluating SurfaceTrace-IN against our controlled, reproducible synthetic benchm
 | 🎯 **Actionable Gate $F_1$-Score ($S \ge 30$)** | **95.24%** | $\text{Accuracy} = 91.84\%$, $\text{Recall} = 100.0\%$, $\text{Precision} = 90.91\%$ on $N = 98$ labeled leads. |
 | 📈 **Classification Discrimination (ROC-AUC)** | **0.9344** | Surpasses DocFreq ($0.9087$), Keyword ($0.8965$), and Source Diversity ($0.8521$) baselines. |
 | 🎯 **Top-K Triage Precision (Top-55 / Top-70)** | **100.0% / 95.7%** | Maintains 100% precision through Top-55; $67/70$ relevant leads at Top-70 rank. |
-| 🧪 **DevSecOps Automated Test Suite** | **34 / 34 PASS** | Full regression suite covering crypto math, STIX 2.1 feeds, 24/7 monitor, and network graph generation runs in **1.18s**. |
+| 🧪 **DevSecOps Automated Test Suite** | **39 / 39 PASS** | Full regression suite covering crypto math, STIX 2.1 feeds, 30-min monitor, volatility tracker, and network graph generation. |
 
 ---
 
@@ -184,7 +184,7 @@ python -m streamlit run app.py
 │                                SURFACETRACE-IN DASHBOARD                               │
 ├────────────────────────────────────────────────────────────────────────────────────────┤
 │  [Sidebar] Reviewer: Analyst  |  [Toggle] Show Full Address (Team Only: Masked by def) │
-│  [Navigation]  🔘 1. Overview   ⚪ 2. Leads   ⚪ 3. Lead Detail   ⚪ 4. Threat Network Graph │
+│  [Navigation]  🔘 1. Overview | 2. Leads | 3. Lead Detail | 4. Graph | 5. Volatility & Decay│
 ├────────────────────────────────────────────────────────────────────────────────────────┤
 │  PAGE 1: PIPELINE & INFRASTRUCTURE OVERVIEW                                            │
 │  ┌──────────────────┐ ┌──────────────────┐ ┌──────────────────┐ ┌────────────────────┐ │
@@ -218,6 +218,12 @@ python -m streamlit run app.py
 │  • Color Coding: 🔴 High Band (≥60) | 🟠 Med Band (30-59) | 🟢 Low Band | 🔵 Sources   │
 │  • Corroboration Matrix: Altair breakdown of document count per collector pillar       │
 │  • 1-Click Graph Intelligence Export: 🛡️ STIX 2.1 JSON Bundle & 📥 Filtered CSV        │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│  PAGE 5: INFRASTRUCTURE VOLATILITY & DECAY TRACKER                                     │
+│  • Active vs. Taken Down vs. Seized Figures & Percentages                              │
+│  • Run-over-Run Status Audit: Are links discovered in the last run still active now?   │
+│  • Multi-Day Survival Comparison (Day 0 → Day 5 → Day N) & Altair Decay Curve          │
+│  • Priority Band Decay Matrix: Survival breakdown across High, Medium, and Low bands   │
 └────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -253,13 +259,13 @@ To run the entire system — automated tests, SAST security scan, DAST dynamic w
 python run.py
 ```
 This automated master runner executes the complete end-to-end platform:
-1. **[1/7] 🧪 Automated Tests:** Runs all 34 Pytest tests in ~1.5s to verify cryptographic math and database integrity.
+1. **[1/7] 🧪 Automated Tests:** Runs all 39 Pytest tests to verify cryptographic math, volatility analytics, and database integrity.
 2. **[2/7] 🛡️ SAST Security Scan:** Runs Bandit static analysis across all source code (confirms 0 vulnerabilities).
 3. **[3/7] 🔍 DAST Dynamic Audit:** Runs live dynamic web injection & fuzzing audit (tests SQLi, XSS, Path Traversal, Verb Tampering, and DoS boundaries).
-4. **[4/7] ⚙️ Database Synchronization:** Initializes SQLite in WAL mode (automatically seeds 105 verified leads and 320 documents if empty).
+4. **[4/7] ⚙️ Database Synchronization:** Initializes SQLite in WAL mode (automatically seeds 105 verified leads, 320 documents, and status history if empty).
 5. **[5/7] 📦 Threat Intelligence Feeds:** Exports official OASIS STIX 2.1 JSON (`output/threat_intel_stix.json`) and Masked CSV (`output/leads.csv`).
 6. **[6/7] 📊 Benchmark Evaluation:** Computes and prints model precision (100% High Band) and Ahmia reachability (64 Active, 35 Taken Down, 6 Seized) to the console.
-7. **[7/7] 🛰️ 24/7 Surveillance Daemon & Dashboard:** Automatically launches the **continuous surveillance daemon** in the background (logging hourly scans & live alerts to `output/surveillance.log`), and opens the **Streamlit Review Dashboard** at `http://localhost:8501` in your default web browser!
+7. **[7/7] 🛰️ 24/7 Surveillance Daemon & Dashboard:** Automatically launches the **continuous surveillance daemon** in the background (polling automatically every **30 minutes** / `1800s` & logging to `output/surveillance.log`), and opens the **5-page white-themed Streamlit Review Dashboard** at `http://localhost:8501`!
 
 > [!TIP]
 > **Optional Runner Flags:**
@@ -279,7 +285,7 @@ python cli.py seed-demo
 python cli.py evaluate
 ```
 
-### Step 3: Launch the 4-Page Interactive Review Dashboard
+### Step 3: Launch the 5-Page Interactive Review Dashboard
 ```powershell
 # Start the Streamlit review dashboard
 streamlit run app.py
@@ -289,11 +295,12 @@ streamlit run app.py
 * **Page 2 (Leads):** Filterable catalog with search, priority badges, and multi-format exports.
 * **Page 3 (Lead Detail):** Context snippets, score formula breakdowns, and analyst review / operational status update controls.
 * **Page 4 (Threat Network Graph):** Draggable interactive canvas force-directed knowledge graph, zoom/pan, hover tooltips, and cross-source corroboration matrix.
+* **Page 5 (Volatility & Decay):** Active vs. Taken Down percentages, multi-day survival comparison (e.g., Day 0 → Day 5), and run-over-run link reachability audit.
 
-### Step 4: Run Continuous Surveillance Daemon (24/7 Monitoring)
+### Step 4: Run Continuous Surveillance Daemon (Every 30 Minutes)
 ```powershell
-# Run continuous surveillance daemon polling on an hourly timer
-python cli.py monitor --interval 3600 --alert-band high
+# Run continuous surveillance daemon polling every 30 minutes (1800s)
+python cli.py monitor --interval 1800 --alert-band high
 
 # Run a single quick surveillance cycle (useful for demonstrations / testing)
 python cli.py monitor --source seed --max-cycles 1 --interval 0
@@ -310,7 +317,7 @@ python cli.py export --path output/leads.csv --mask
 
 ### Step 6: Execute the Full DevSecOps Test & Security Suite
 ```powershell
-# 1. Run all 34 automated unit, integration, and crypto math tests
+# 1. Run all 39 automated unit, integration, volatility, and crypto math tests
 python -m pytest tests/
 
 # 2. Run static code formatting and lint check (0 errors)

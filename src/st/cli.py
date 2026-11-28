@@ -195,7 +195,7 @@ def export_stix_cmd(
 
 @app.command("monitor")
 def monitor_cmd(
-    interval: int = typer.Option(3600, "--interval", "-i", help="Interval between surveillance cycles in seconds (default: 3600)"),
+    interval: int = typer.Option(1800, "--interval", "-i", help="Interval between surveillance cycles in seconds (default: 1800 / 30 mins)"),
     max_cycles: Optional[int] = typer.Option(None, "--max-cycles", "-c", help="Max cycles to run before exiting (default: infinite)"),
     limit: int = typer.Option(50, "--limit", help="Max documents to fetch per cycle"),
     alert_band: str = typer.Option("high", "--alert-band", "-a", help="Trigger alert on new leads in this band: high, medium, low"),
@@ -206,10 +206,12 @@ def monitor_cmd(
     Continuously polls surface-web feeds (Ahmia, RSS, GitHub), executes the cryptographic gate,
     updates the database, and flags new high-priority threat leads with terminal alerts.
     """
+    from st.volatility import record_status_snapshot
+
     init_db()
     typer.echo("=" * 65)
     typer.echo("🛰️  SurfaceTrace-IN Continuous Surveillance Daemon Started")
-    typer.echo(f"   Polling Interval : {interval} seconds")
+    typer.echo(f"   Polling Interval : {interval} seconds ({interval // 60} mins)")
     typer.echo(f"   Alert Threshold  : {alert_band.upper()} band")
     typer.echo(f"   Target Collector : {source or 'All Surface Collectors'}")
     typer.echo(f"   Max Cycles       : {max_cycles if max_cycles else 'Continuous (Ctrl+C to stop)'}")
@@ -240,7 +242,9 @@ def monitor_cmd(
             cur = conn.cursor()
             cur.execute("SELECT onion, score, band, source_count, operational_status FROM leads")
             after_leads = {r[0]: {"score": r[1], "band": r[2], "source_count": r[3], "op_status": r[4]} for r in cur.fetchall()}
+            recorded_cnt = record_status_snapshot(conn=conn)
             conn.close()
+            typer.echo(f"📸 Status snapshot recorded for {recorded_cnt} leads.")
 
             # Detect brand new or newly elevated alert-band leads
             target_bands = {"high": ["high"], "medium": ["high", "medium"], "low": ["high", "medium", "low"]}.get(alert_band.lower(), ["high"])

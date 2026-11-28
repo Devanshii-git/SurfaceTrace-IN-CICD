@@ -28,7 +28,8 @@ output/
 # IDE and OS
 .idea/
 .vscode/
-.streamlit/
+.streamlit/*
+!.streamlit/config.toml
 AppData/
 *.swp
 *.swo

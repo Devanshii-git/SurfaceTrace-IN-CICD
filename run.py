@@ -35,6 +35,7 @@ from st.db import get_conn, init_db  # noqa: E402
 from st.evaluate import evaluate  # noqa: E402
 from st.export import export_csv  # noqa: E402
 from st.stix import export_stix  # noqa: E402
+from st.volatility import ensure_history_populated  # noqa: E402
 
 
 def run_tests() -> bool:
@@ -105,6 +106,11 @@ def sync_database() -> int:
         print("      ✓ Seed complete: 105 leads and 320 documents active.")
         return 105
     else:
+        conn = get_conn()
+        hist_added = ensure_history_populated(conn=conn)
+        conn.close()
+        if hist_added > 0:
+            print(f"      ✓ Synchronized {hist_added} longitudinal status history snapshots.")
         print(f"      ✓ Database online with {lead_count} verified leads present.")
         return lead_count
 
@@ -143,7 +149,7 @@ def print_metrics() -> None:
 
 
 def launch_system(
-    interval: int = 3600,
+    interval: int = 1800,
     alert_band: str = "high",
     enable_monitor: bool = True,
     no_ui: bool = False,
@@ -172,7 +178,7 @@ def launch_system(
             stdout=log_file_handle,
             stderr=subprocess.STDOUT,
         )
-        print(f"      ✓ Daemon active (PID: {monitor_proc.pid}) — checking every {interval}s.")
+        print(f"      ✓ Daemon active (PID: {monitor_proc.pid}) — checking every {interval}s ({interval // 60} mins).")
         print("      ✓ Live surveillance activity logged to -> output/surveillance.log")
 
     if no_ui:
@@ -221,7 +227,7 @@ def main() -> None:
     )
     parser.add_argument("--skip-dast", action="store_true", help="Skip DAST dynamic web audit")
     parser.add_argument("--no-monitor", action="store_true", help="Do not start background surveillance daemon")
-    parser.add_argument("--interval", type=int, default=3600, help="Surveillance polling interval in seconds (default: 3600)")
+    parser.add_argument("--interval", type=int, default=1800, help="Surveillance polling interval in seconds (default: 1800 / 30 mins)")
     parser.add_argument("--alert-band", type=str, default="high", help="Alert band threshold (default: high)")
     parser.add_argument("--no-ui", action="store_true", help="Run in headless mode without opening web browser")
     parser.add_argument("--fast", action="store_true", help="Fast launch directly to dashboard without tests")

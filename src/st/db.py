@@ -88,9 +88,20 @@ def init_db(db_path: Path | str | None = None) -> None:
               error TEXT
             );
 
+            CREATE TABLE IF NOT EXISTS lead_status_history (
+              id INTEGER PRIMARY KEY,
+              run_id INTEGER NOT NULL,
+              onion TEXT NOT NULL REFERENCES leads(onion) ON DELETE CASCADE,
+              operational_status TEXT NOT NULL DEFAULT 'active',
+              recorded_at TEXT NOT NULL
+            );
+
             CREATE INDEX IF NOT EXISTS idx_documents_status ON documents(status);
             CREATE INDEX IF NOT EXISTS idx_mentions_onion ON onion_mentions(onion);
             CREATE INDEX IF NOT EXISTS idx_leads_score ON leads(score DESC);
+            CREATE INDEX IF NOT EXISTS idx_history_run ON lead_status_history(run_id);
+            CREATE INDEX IF NOT EXISTS idx_history_onion ON lead_status_history(onion);
+            CREATE INDEX IF NOT EXISTS idx_history_recorded_at ON lead_status_history(recorded_at);
             """
         )
         try:

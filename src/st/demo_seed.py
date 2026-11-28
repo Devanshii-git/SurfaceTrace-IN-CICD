@@ -19,6 +19,7 @@ from pathlib import Path
 from st.db import get_conn, init_db
 from st.extract import make_valid_v3
 from st.score import score_all
+from st.volatility import ensure_history_populated
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 DEMO_DB_PATH = DATA_DIR / "demo.db"
@@ -296,6 +297,7 @@ def generate_demo_database(target_db_path: Path | str | None = None) -> Path:
             run_records,
         )
 
+    ensure_history_populated(conn)
     conn.commit()
     conn.close()
 

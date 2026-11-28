@@ -7,6 +7,7 @@ Features 4 interactive pages:
   2. Leads: filterable, sortable list with multi-parameter search (Band, Review, Operational Status, STIX & CSV Export).
   3. Lead Detail: score breakdown, context snippets, review & operational status update buttons.
   4. Threat Network Graph: interactive cross-web entity-relationship knowledge graph (force-directed canvas).
+  5. Volatility & Decay: longitudinal survival curve across days and run-over-run link status tracker.
 Addresses are masked by default (first 8 chars + ...) with a toggle for team review.
 """
 from __future__ import annotations
@@ -31,11 +32,71 @@ import streamlit.components.v1 as components  # noqa: E402
 
 from st.graph import build_graph_data, render_interactive_network_html  # noqa: E402
 from st.stix import generate_stix_bundle  # noqa: E402
+from st.volatility import (  # noqa: E402
+    compute_volatility_metrics,
+    ensure_history_populated,
+    record_status_snapshot,
+)
 
 st.set_page_config(
     page_title="SurfaceTrace-IN Dashboard",
     page_icon="🛡️",
     layout="wide",
+)
+
+# Clean crisp white & colorful executive styling (preserves layout)
+st.markdown(
+    """
+    <style>
+    .stApp {
+        background-color: #FFFFFF;
+        color: #0F172A;
+    }
+    section[data-testid="stSidebar"] {
+        background-color: #F8FAFC;
+        border-right: 1px solid #E2E8F0;
+    }
+    div[data-testid="stMetric"] {
+        background-color: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-top: 3px solid #2563EB;
+        border-radius: 10px;
+        padding: 14px 16px;
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+    }
+    div[data-testid="stMetric"] label {
+        color: #475569 !important;
+        font-weight: 600 !important;
+    }
+    div[data-testid="stMetricValue"] {
+        color: #0F172A !important;
+        font-weight: 700 !important;
+    }
+    .stButton > button, .stDownloadButton > button {
+        border-radius: 8px;
+        border: 1px solid #CBD5E1;
+        font-weight: 600;
+        transition: all 0.15s ease;
+    }
+    .stButton > button:hover, .stDownloadButton > button:hover {
+        border-color: #2563EB;
+        color: #1D4ED8;
+        box-shadow: 0 2px 6px rgba(37, 99, 235, 0.12);
+    }
+    div[data-testid="stExpander"] {
+        background-color: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 8px;
+    }
+    h1, h2, h3 {
+        color: #0F172A;
+    }
+    hr {
+        border-color: #E2E8F0;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
 )
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent / "data" / "st.db"
@@ -89,7 +150,7 @@ show_full_onion = st.sidebar.toggle("Show Full .onion Addresses (Team Only)", va
 
 page = st.sidebar.radio(
     "Navigation",
-    ["1. Overview", "2. Leads", "3. Lead Detail", "4. Threat Network Graph"],
+    ["1. Overview", "2. Leads", "3. Lead Detail", "4. Threat Network Graph", "5. Volatility & Decay"],
 )
 
 st.sidebar.markdown("---")
@@ -169,7 +230,7 @@ if page == "1. Overview":
 
             donut_chart = (
                 alt.Chart(df_donut)
-                .mark_arc(innerRadius=65, stroke="#1E293B", strokeWidth=2)
+                .mark_arc(innerRadius=65, stroke="#FFFFFF", strokeWidth=2.5)
                 .encode(
                     theta=alt.Theta(field="Count", type="quantitative"),
                     color=alt.Color(
@@ -247,7 +308,7 @@ if page == "1. Overview":
             df_band["Band_Cap"] = df_band["Band"].str.capitalize()
             band_chart = (
                 alt.Chart(df_band)
-                .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4, color="#38BDF8")
+                .mark_bar(cornerRadiusTopLeft=5, cornerRadiusTopRight=5, color="#2563EB")
                 .encode(
                     x=alt.X("Band_Cap:N", sort=["High", "Medium", "Low"], title="Band"),
                     y=alt.Y("Count:Q", title="Lead Count"),
@@ -267,7 +328,7 @@ if page == "1. Overview":
             df_src = pd.DataFrame(source_data, columns=["Source", "Count"])
             src_chart = (
                 alt.Chart(df_src)
-                .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4, color="#818CF8")
+                .mark_bar(cornerRadiusTopLeft=5, cornerRadiusTopRight=5, color="#6366F1")
                 .encode(
                     x=alt.X("Source:N", sort="-y", title="Collector Source"),
                     y=alt.Y("Count:Q", title="Document Count"),
@@ -555,6 +616,7 @@ elif page == "3. Lead Detail":
         def save_review(new_status: str):
             now_iso = datetime.now(timezone.utc).isoformat()
             typed_note = st.session_state.get(note_key, lead["note"] or "")
+            status_changed = selected_op_status != current_op
             with conn:
                 conn.execute(
                     """
@@ -564,6 +626,8 @@ elif page == "3. Lead Detail":
                     """,
                     (new_status, reviewer_name, typed_note, now_iso, selected_op_status, selected_onion),
                 )
+            if status_changed:
+                record_status_snapshot(conn=conn, recorded_at=now_iso)
             st.session_state["current_lead_onion"] = selected_onion
             st.session_state["review_alert"] = (
                 f"✅ Lead `{format_address(selected_onion, show_full_onion)}` updated to **{new_status.upper()}** "
@@ -720,5 +784,234 @@ elif page == "4. Threat Network Graph":
             )
     else:
         st.info("No threat leads found matching the graph filter criteria.")
+
+
+# --- Page 5: Volatility & Decay ---
+elif page == "5. Volatility & Decay":
+    st.header("📉 Infrastructure Volatility & Decay Tracker")
+    st.caption(
+        "Longitudinal survival analysis of discovered `.onion` infrastructure across days and "
+        "run-over-run status checks (Active vs. Taken Down vs. Seized)."
+    )
+
+    ensure_history_populated(conn=conn)
+    vol = compute_volatility_metrics(conn)
+    summary = vol["current_summary"]
+    timeline = vol["timeline"]
+    delta = vol["run_delta"]
+    band_decay = vol["band_decay"]
+
+    if summary["total"] == 0:
+        st.info("No leads discovered yet. Run the pipeline or seed demo data to track infrastructure volatility.")
+    else:
+        # 1. Current Overall Active vs Taken Down Figures & Percentages
+        v_c1, v_c2, v_c3, v_c4 = st.columns(4)
+        v_c1.metric("Total Tracked Links", f"{summary['total']}")
+        v_c2.metric(
+            "🟢 Active Now",
+            f"{summary['active']} ({summary['active_pct']:.1f}%)",
+            help="Discovered links currently active on Ahmia clearnet index",
+        )
+        v_c3.metric(
+            "🔴 Taken Down",
+            f"{summary['taken_down']} ({summary['taken_down_pct']:.1f}%)",
+            help="Discovered links now offline or taken down",
+        )
+        v_c4.metric(
+            "⚖️ Law Enforcement Seized",
+            f"{summary['seized']} ({summary['seized_pct']:.1f}%)",
+            help="Discovered links seized by authorities",
+        )
+
+        st.markdown("---")
+
+        # 2. Last Run vs Current Run Check
+        st.subheader("🔄 Last Run vs. Current Run Check (Are Last Run's Links Active Now?)")
+        if delta["has_comparison"]:
+            st.caption(
+                f"Comparing **Run #{delta['prev_run_id']}** ({delta['prev_time'][:19].replace('T', ' ')} UTC) "
+                f"against **Latest Run #{delta['curr_run_id']}** ({delta['curr_time'][:19].replace('T', ' ')} UTC)."
+            )
+
+            d_c1, d_c2, d_c3, d_c4 = st.columns(4)
+            d_c1.metric(
+                "Active in Last Run",
+                f"{delta['prev_active_count']}",
+                help=f"Links that were active during Run #{delta['prev_run_id']}",
+            )
+            d_c2.metric(
+                "Still Active Now",
+                f"{delta['still_active_count']} / {delta['prev_active_count']}",
+                delta=f"{delta['still_active_pct']:.1f}% retained",
+                help="Share of links active in the previous run that remain active now",
+            )
+            newly_down_total = len(delta["newly_taken_down"]) + len(delta["newly_seized"])
+            d_c3.metric(
+                "Newly Down / Seized",
+                f"{newly_down_total}",
+                delta=f"-{newly_down_total} offline" if newly_down_total > 0 else "0 offline",
+                delta_color="inverse",
+                help="Links active in the last run that have since gone down or been seized",
+            )
+            revived_cnt = len(delta["revived"])
+            d_c4.metric(
+                "Revived / Re-emerged",
+                f"{revived_cnt}",
+                delta=f"+{revived_cnt} back online" if revived_cnt > 0 else "0 revived",
+                help="Links that were offline in the last run and returned active",
+            )
+
+            # Filterable Last-Run Link Status Table
+            last_links = delta["last_run_links"]
+            if last_links:
+                filter_mode = st.radio(
+                    "Filter Last-Run Links",
+                    ["Changed Status Only", "All Last-Run Links", "Still Active", "Newly Down / Seized", "Revived"],
+                    horizontal=True,
+                    key="volatility_run_filter",
+                )
+
+                filtered_links = []
+                for item in last_links:
+                    if filter_mode == "Changed Status Only" and item["change_label"] == "Unchanged":
+                        continue
+                    if filter_mode == "Still Active" and not item["is_active_now"]:
+                        continue
+                    if filter_mode == "Newly Down / Seized" and item["change_label"] not in ("Newly Taken Down", "Newly Seized"):
+                        continue
+                    if filter_mode == "Revived" and item["change_label"] != "Revived":
+                        continue
+                    filtered_links.append(item)
+
+                if filtered_links:
+                    df_last_run = pd.DataFrame([
+                        {
+                            "Onion Address": format_address(item["onion"], show_full_onion),
+                            "Score": item["score"],
+                            "Band": item["band"].upper(),
+                            f"Run #{delta['prev_run_id']} Status": format_op_status(item["prev_status"]),
+                            f"Current (Run #{delta['curr_run_id']})": format_op_status(item["curr_status"]),
+                            "Active Now?": "✅ Yes" if item["is_active_now"] else "❌ No",
+                            "Transition": item["change_label"],
+                        }
+                        for item in filtered_links
+                    ])
+                    st.dataframe(df_last_run, use_container_width=True)
+                else:
+                    st.info(f"No links match the '{filter_mode}' filter for the latest run comparison.")
+        else:
+            st.info("At least two recorded runs are needed to compute run-over-run status changes.")
+
+        st.markdown("---")
+
+        # 3. Longitudinal Multi-Day Survival & Comparison (e.g., Day 0 vs Day 5)
+        st.subheader("📅 Multi-Day Survival & Decay Comparison (Day 0 → Day N)")
+        st.caption(
+            "Tracks how many discovered `.onion` services stay active vs. get taken down over consecutive days."
+        )
+
+        if timeline:
+            baseline = timeline[0]
+            day_options = [t["day_label"] for t in timeline]
+            # Default comparison to Day 5 if available, otherwise latest checkpoint
+            default_day_idx = day_options.index("Day 5") if "Day 5" in day_options else len(day_options) - 1
+
+            comp_col1, comp_col2 = st.columns([2, 3])
+            with comp_col1:
+                selected_day_label = st.selectbox(
+                    "Compare Discovery Baseline (Day 0) Against:",
+                    day_options,
+                    index=default_day_idx,
+                    key="volatility_day_compare",
+                )
+            selected_cp = next(t for t in timeline if t["day_label"] == selected_day_label)
+
+            with comp_col2:
+                retention_vs_base = (selected_cp["active"] / max(1, baseline["active"])) * 100.0
+                attrition_count = max(0, baseline["active"] - selected_cp["active"])
+                st.info(
+                    f"**Cohort Comparison ({baseline['day_label']} vs. {selected_cp['day_label']}):** "
+                    f"Started with **{baseline['active']}** active links ({baseline['active_pct']:.1f}%) → "
+                    f"**{selected_cp['active']}** active on **{selected_cp['day_label']}** "
+                    f"(**{retention_vs_base:.1f}%** survival rate, **{attrition_count}** taken down/seized)."
+                )
+
+            # Survival & Decay Multi-Line Chart
+            chart_col1, chart_col2 = st.columns([3, 2])
+            with chart_col1:
+                st.markdown("##### 📈 Active vs. Taken Down Percentage Over Time")
+                melted_rows = []
+                for t in timeline:
+                    melted_rows.append({"Day": t["day_label"], "DayOrder": t["run_id"], "Status": "Active %", "Percentage": t["active_pct"], "Count": t["active"]})
+                    melted_rows.append({"Day": t["day_label"], "DayOrder": t["run_id"], "Status": "Taken Down %", "Percentage": t["taken_down_pct"], "Count": t["taken_down"]})
+                    melted_rows.append({"Day": t["day_label"], "DayOrder": t["run_id"], "Status": "Seized %", "Percentage": t["seized_pct"], "Count": t["seized"]})
+
+                df_timeline_melt = pd.DataFrame(melted_rows)
+                survival_chart = (
+                    alt.Chart(df_timeline_melt)
+                    .mark_line(point=True, strokeWidth=3)
+                    .encode(
+                        x=alt.X("Day:N", sort=alt.SortField(field="DayOrder", order="ascending"), title="Monitoring Timeline"),
+                        y=alt.Y("Percentage:Q", scale=alt.Scale(domain=[0, 100]), title="Share of Links (%)"),
+                        color=alt.Color(
+                            "Status:N",
+                            scale=alt.Scale(
+                                domain=["Active %", "Taken Down %", "Seized %"],
+                                range=["#10B981", "#EF4444", "#F59E0B"],
+                            ),
+                            legend=alt.Legend(title="Status", orient="bottom"),
+                        ),
+                        tooltip=["Day", "Status", "Percentage", "Count"],
+                    )
+                    .properties(height=340)
+                )
+                st.altair_chart(survival_chart, use_container_width=True)
+
+            with chart_col2:
+                st.markdown("##### 📊 Survival vs. Decay by Priority Band")
+                band_rows = []
+                for b in band_decay:
+                    band_rows.append({"Band": b["band"], "State": "Active", "Count": b["active"], "Pct": b["active_pct"]})
+                    band_rows.append({"Band": b["band"], "State": "Down / Seized", "Count": b["taken_down"] + b["seized"], "Pct": b["down_pct"]})
+
+                df_band_decay = pd.DataFrame(band_rows)
+                band_decay_chart = (
+                    alt.Chart(df_band_decay)
+                    .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+                    .encode(
+                        x=alt.X("Band:N", sort=["High", "Medium", "Low"], title="Threat Priority Band"),
+                        y=alt.Y("Pct:Q", scale=alt.Scale(domain=[0, 100]), title="Share (%)"),
+                        color=alt.Color(
+                            "State:N",
+                            scale=alt.Scale(
+                                domain=["Active", "Down / Seized"],
+                                range=["#10B981", "#EF4444"],
+                            ),
+                            legend=alt.Legend(title="Current State", orient="bottom"),
+                        ),
+                        tooltip=["Band", "State", "Count", "Pct"],
+                    )
+                    .properties(height=340)
+                )
+                st.altair_chart(band_decay_chart, use_container_width=True)
+
+            # Full Day-by-Day Snapshot Table
+            st.markdown("##### 🗂️ Day-by-Day Infrastructure Reachability Figures")
+            df_days = pd.DataFrame([
+                {
+                    "Run #": t["run_id"],
+                    "Timeline": t["day_label"],
+                    "Timestamp": t["date_str"],
+                    "Total Links": t["total"],
+                    "Active (#)": t["active"],
+                    "Active (%)": f"{t['active_pct']:.1f}%",
+                    "Taken Down (#)": t["taken_down"],
+                    "Taken Down (%)": f"{t['taken_down_pct']:.1f}%",
+                    "Seized (#)": t["seized"],
+                    "Seized (%)": f"{t['seized_pct']:.1f}%",
+                }
+                for t in timeline
+            ])
+            st.dataframe(df_days, use_container_width=True)
 
 conn.close()
