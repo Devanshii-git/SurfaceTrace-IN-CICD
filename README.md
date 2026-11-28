@@ -183,7 +183,7 @@ python -m streamlit run app.py
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
 │                                SURFACETRACE-IN DASHBOARD                               │
 ├────────────────────────────────────────────────────────────────────────────────────────┤
-│  [Sidebar] Reviewer: Analyst  |  [Toggle] Show Full Address (Team Only: Masked by def) │
+│  [Sidebar] Reviewer: Analyst | Show Full Address (Masked) | Theme: 🌓 Auto / ☀️ Light / 🌙 Dark │
 │  [Navigation]  🔘 1. Overview | 2. Leads | 3. Lead Detail | 4. Graph | 5. Volatility & Decay│
 ├────────────────────────────────────────────────────────────────────────────────────────┤
 │  PAGE 1: PIPELINE & INFRASTRUCTURE OVERVIEW                                            │

@@ -2,7 +2,7 @@
 
 Owned by Devanshi.
 Run with: streamlit run app.py
-Features 4 interactive pages:
+Features 5 interactive pages:
   1. Overview: stats, interactive Altair graphs (Active vs. Taken Down, Priority Bands, Sources, STIX Export).
   2. Leads: filterable, sortable list with multi-parameter search (Band, Review, Operational Status, STIX & CSV Export).
   3. Lead Detail: score breakdown, context snippets, review & operational status update buttons.
@@ -42,61 +42,6 @@ st.set_page_config(
     page_title="SurfaceTrace-IN Dashboard",
     page_icon="🛡️",
     layout="wide",
-)
-
-# Clean crisp white & colorful executive styling (preserves layout)
-st.markdown(
-    """
-    <style>
-    .stApp {
-        background-color: #FFFFFF;
-        color: #0F172A;
-    }
-    section[data-testid="stSidebar"] {
-        background-color: #F8FAFC;
-        border-right: 1px solid #E2E8F0;
-    }
-    div[data-testid="stMetric"] {
-        background-color: #FFFFFF;
-        border: 1px solid #E2E8F0;
-        border-top: 3px solid #2563EB;
-        border-radius: 10px;
-        padding: 14px 16px;
-        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
-    }
-    div[data-testid="stMetric"] label {
-        color: #475569 !important;
-        font-weight: 600 !important;
-    }
-    div[data-testid="stMetricValue"] {
-        color: #0F172A !important;
-        font-weight: 700 !important;
-    }
-    .stButton > button, .stDownloadButton > button {
-        border-radius: 8px;
-        border: 1px solid #CBD5E1;
-        font-weight: 600;
-        transition: all 0.15s ease;
-    }
-    .stButton > button:hover, .stDownloadButton > button:hover {
-        border-color: #2563EB;
-        color: #1D4ED8;
-        box-shadow: 0 2px 6px rgba(37, 99, 235, 0.12);
-    }
-    div[data-testid="stExpander"] {
-        background-color: #FFFFFF;
-        border: 1px solid #E2E8F0;
-        border-radius: 8px;
-    }
-    h1, h2, h3 {
-        color: #0F172A;
-    }
-    hr {
-        border-color: #E2E8F0;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
 )
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent / "data" / "st.db"
@@ -147,6 +92,139 @@ st.sidebar.caption("Surface-Web OSINT Discovery for Terrorism-related .onion Foo
 
 reviewer_name = st.sidebar.text_input("Reviewer Name", value="Analyst")
 show_full_onion = st.sidebar.toggle("Show Full .onion Addresses (Team Only)", value=False)
+theme_mode = st.sidebar.radio(
+    "🎨 Theme Mode",
+    ["🌓 Auto", "☀️ Light", "🌙 Dark"],
+    horizontal=True,
+    index=0,
+    help="Auto follows your OS/browser dark or light setting, or pick Light/Dark manually.",
+)
+
+_LIGHT_VARS = """
+    --st-bg: #FFFFFF;
+    --st-sidebar: #F8FAFC;
+    --st-card: #FFFFFF;
+    --st-text: #0F172A;
+    --st-muted: #475569;
+    --st-border: #E2E8F0;
+    --st-accent: #2563EB;
+    --st-btn-bg: #FFFFFF;
+    --st-btn-text: #0F172A;
+    --st-input-bg: #FFFFFF;
+    --st-shadow: rgba(15, 23, 42, 0.04);
+"""
+
+_DARK_VARS = """
+    --st-bg: #0F172A;
+    --st-sidebar: #1E293B;
+    --st-card: #1E293B;
+    --st-text: #F8FAFC;
+    --st-muted: #CBD5E1;
+    --st-border: #334155;
+    --st-accent: #38BDF8;
+    --st-btn-bg: #1E293B;
+    --st-btn-text: #F8FAFC;
+    --st-input-bg: #0F172A;
+    --st-shadow: rgba(0, 0, 0, 0.35);
+"""
+
+if theme_mode == "☀️ Light":
+    _root_css = f":root {{ {_LIGHT_VARS} }}"
+elif theme_mode == "🌙 Dark":
+    _root_css = f":root {{ {_DARK_VARS} }}"
+else:
+    _root_css = f"""
+    :root {{ {_LIGHT_VARS} }}
+    @media (prefers-color-scheme: dark) {{
+        :root {{ {_DARK_VARS} }}
+    }}
+    """
+
+st.markdown(
+    f"""
+    <style>
+    {_root_css}
+    .stApp, header[data-testid="stHeader"] {{
+        background-color: var(--st-bg) !important;
+        color: var(--st-text) !important;
+    }}
+    section[data-testid="stSidebar"] {{
+        background-color: var(--st-sidebar) !important;
+        border-right: 1px solid var(--st-border) !important;
+    }}
+    section[data-testid="stSidebar"] * {{
+        color: var(--st-text);
+    }}
+    div[data-testid="stMetric"] {{
+        background-color: var(--st-card) !important;
+        border: 1px solid var(--st-border) !important;
+        border-top: 3px solid var(--st-accent) !important;
+        border-radius: 10px;
+        padding: 14px 16px;
+        box-shadow: 0 2px 6px var(--st-shadow);
+    }}
+    div[data-testid="stMetric"] label {{
+        color: var(--st-muted) !important;
+        font-weight: 600 !important;
+    }}
+    div[data-testid="stMetricValue"] {{
+        color: var(--st-text) !important;
+        font-weight: 700 !important;
+    }}
+    .stButton > button, .stDownloadButton > button {{
+        background-color: var(--st-btn-bg) !important;
+        color: var(--st-btn-text) !important;
+        border-radius: 8px;
+        border: 1px solid var(--st-border) !important;
+        font-weight: 600;
+        transition: all 0.15s ease;
+    }}
+    .stButton > button:hover, .stDownloadButton > button:hover {{
+        border-color: var(--st-accent) !important;
+        color: var(--st-accent) !important;
+        box-shadow: 0 2px 6px rgba(37, 99, 235, 0.16);
+    }}
+    div[data-testid="stExpander"] {{
+        background-color: var(--st-card) !important;
+        border: 1px solid var(--st-border) !important;
+        border-radius: 8px;
+    }}
+    h1, h2, h3, h4, h5, h6, p, span, label, .stMarkdown, .stCaption {{
+        color: var(--st-text);
+    }}
+    div[data-baseweb="select"] > div, input, textarea {{
+        background-color: var(--st-input-bg) !important;
+        color: var(--st-text) !important;
+        border-color: var(--st-border) !important;
+    }}
+    hr {{
+        border-color: var(--st-border) !important;
+    }}
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+def style_chart(chart: alt.Chart) -> alt.Chart:
+    """Apply clean transparent background and theme-aware axis/legend styling."""
+    if theme_mode == "🌙 Dark":
+        label_col, grid_col = "#E2E8F0", "#334155"
+    elif theme_mode == "☀️ Light":
+        label_col, grid_col = "#334155", "#E2E8F0"
+    else:
+        label_col, grid_col = "#64748B", "#CBD5E1"
+    return (
+        chart.configure(background="transparent")
+        .configure_axis(
+            labelColor=label_col,
+            titleColor=label_col,
+            gridColor=grid_col,
+            domainColor=grid_col,
+        )
+        .configure_legend(labelColor=label_col, titleColor=label_col)
+        .configure_view(strokeWidth=0)
+    )
 
 page = st.sidebar.radio(
     "Navigation",
@@ -228,9 +306,10 @@ if page == "1. Overview":
             total_stat = df_donut["Count"].sum()
             df_donut["Percentage"] = (df_donut["Count"] / total_stat * 100).round(1).astype(str) + "%"
 
+            arc_stroke = "#1E293B" if theme_mode == "🌙 Dark" else "#FFFFFF"
             donut_chart = (
                 alt.Chart(df_donut)
-                .mark_arc(innerRadius=65, stroke="#FFFFFF", strokeWidth=2.5)
+                .mark_arc(innerRadius=65, stroke=arc_stroke, strokeWidth=2.5)
                 .encode(
                     theta=alt.Theta(field="Count", type="quantitative"),
                     color=alt.Color(
@@ -246,7 +325,7 @@ if page == "1. Overview":
                 )
                 .properties(height=320)
             )
-            st.altair_chart(donut_chart, use_container_width=True)
+            st.altair_chart(style_chart(donut_chart), use_container_width=True)
         else:
             st.info("No leads available.")
 
@@ -290,7 +369,7 @@ if page == "1. Overview":
                 )
                 .properties(height=320)
             )
-            st.altair_chart(stacked_chart, use_container_width=True)
+            st.altair_chart(style_chart(stacked_chart), use_container_width=True)
         else:
             st.info("No status data available.")
 
@@ -316,7 +395,7 @@ if page == "1. Overview":
                 )
                 .properties(height=280)
             )
-            st.altair_chart(band_chart, use_container_width=True)
+            st.altair_chart(style_chart(band_chart), use_container_width=True)
         else:
             st.info("No leads scored yet.")
 
@@ -336,7 +415,7 @@ if page == "1. Overview":
                 )
                 .properties(height=280)
             )
-            st.altair_chart(src_chart, use_container_width=True)
+            st.altair_chart(style_chart(src_chart), use_container_width=True)
         else:
             st.info("No documents collected yet.")
 
@@ -743,7 +822,7 @@ elif page == "4. Threat Network Graph":
                 )
                 .properties(height=340)
             )
-            st.altair_chart(chart_matrix, use_container_width=True)
+            st.altair_chart(style_chart(chart_matrix), use_container_width=True)
 
         # Graph Export Actions
         st.markdown("##### 📦 Export Graph Intelligence")
@@ -965,7 +1044,7 @@ elif page == "5. Volatility & Decay":
                     )
                     .properties(height=340)
                 )
-                st.altair_chart(survival_chart, use_container_width=True)
+                st.altair_chart(style_chart(survival_chart), use_container_width=True)
 
             with chart_col2:
                 st.markdown("##### 📊 Survival vs. Decay by Priority Band")
@@ -993,7 +1072,7 @@ elif page == "5. Volatility & Decay":
                     )
                     .properties(height=340)
                 )
-                st.altair_chart(band_decay_chart, use_container_width=True)
+                st.altair_chart(style_chart(band_decay_chart), use_container_width=True)
 
             # Full Day-by-Day Snapshot Table
             st.markdown("##### 🗂️ Day-by-Day Infrastructure Reachability Figures")
