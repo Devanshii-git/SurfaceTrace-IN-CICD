@@ -139,3 +139,25 @@ def test_cli_monitor_single_cycle(tmp_path: Path, mock_stix_db: Path, monkeypatc
     assert "Continuous Surveillance Daemon Started" in res.stdout
     assert "Cycle #1" in res.stdout
     assert "Reached max requested cycles" in res.stdout
+
+
+def test_auto_fetch_scheduler_30min_default(tmp_path: Path, mock_stix_db: Path, monkeypatch: pytest.MonkeyPatch):
+    from st.scheduler import AUTO_FETCH_INTERVAL_SECONDS, run_fetch_cycle, start_background_scheduler
+
+    assert AUTO_FETCH_INTERVAL_SECONDS == 1800
+
+    monkeypatch.setenv("DATABASE_PATH", str(mock_stix_db))
+    monkeypatch.setattr("st.collect.seed.search", lambda *args, **kwargs: [])
+    monkeypatch.setattr("st.collect.web_search.search", lambda *args, **kwargs: [])
+    monkeypatch.setattr("st.collect.ahmia.search", lambda *args, **kwargs: [])
+    monkeypatch.setattr("st.collect.github.search", lambda *args, **kwargs: [])
+    monkeypatch.setattr("st.collect.rss.search", lambda *args, **kwargs: [])
+
+    res = run_fetch_cycle(source="seed", limit=5, refresh_exports=False)
+    assert res["snapshots"] == 3
+
+    monkeypatch.setenv("ST_DISABLE_BG_FETCH", "1")
+    assert start_background_scheduler() is None
+    monkeypatch.delenv("ST_DISABLE_BG_FETCH")
+    monkeypatch.setenv("ST_EXTERNAL_MONITOR", "1")
+    assert start_background_scheduler() is None

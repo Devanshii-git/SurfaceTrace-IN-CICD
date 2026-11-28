@@ -31,6 +31,10 @@ import streamlit as st  # noqa: E402
 import streamlit.components.v1 as components  # noqa: E402
 
 from st.graph import build_graph_data, render_interactive_network_html  # noqa: E402
+from st.scheduler import (  # noqa: E402
+    AUTO_FETCH_INTERVAL_SECONDS,
+    start_background_scheduler,
+)
 from st.stix import generate_stix_bundle  # noqa: E402
 from st.volatility import (  # noqa: E402
     compute_volatility_metrics,
@@ -321,7 +325,29 @@ st.sidebar.info(
     "Never connect to or visit any `.onion` service."
 )
 
+@st.cache_resource
+def _ensure_auto_fetch_daemon() -> bool:
+    """Start built-in 30-min background link fetcher when running standalone."""
+    return start_background_scheduler(interval=AUTO_FETCH_INTERVAL_SECONDS) is not None
+
+
+_bg_scheduler_active = _ensure_auto_fetch_daemon()
+
 conn = get_connection()
+
+# Show subtle auto-fetch status in sidebar without changing page layouts
+try:
+    _cur = conn.cursor()
+    _cur.execute("SELECT MAX(started_at) FROM runs WHERE stage = 'collect'")
+    _last_collect = _cur.fetchone()[0]
+except Exception:
+    _last_collect = None
+
+if os.environ.get("ST_DISABLE_BG_FETCH") == "1":
+    st.sidebar.caption("🛰️ **Auto-Fetch:** Paused (`--no-monitor`)")
+else:
+    _last_str = _last_collect[:16].replace("T", " ") + " UTC" if _last_collect else "Scheduled"
+    st.sidebar.caption(f"🛰️ **Auto-Fetch:** Active every **30 mins** (`{_last_str}`)")
 
 
 # --- Page 1: Overview ---

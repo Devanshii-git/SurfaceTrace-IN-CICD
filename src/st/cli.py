@@ -246,6 +246,17 @@ def monitor_cmd(
             conn.close()
             typer.echo(f"📸 Status snapshot recorded for {recorded_cnt} leads.")
 
+            # Refresh exported threat intelligence feeds after each cycle
+            try:
+                from st.stix import export_stix
+
+                out_dir = Path("output")
+                out_dir.mkdir(exist_ok=True)
+                export_csv(str(out_dir / "leads.csv"), masked=True)
+                export_stix(output_path=out_dir / "threat_intel_stix.json", masked=True, min_band="all")
+            except Exception:
+                pass
+
             # Detect brand new or newly elevated alert-band leads
             target_bands = {"high": ["high"], "medium": ["high", "medium"], "low": ["high", "medium", "low"]}.get(alert_band.lower(), ["high"])
 

@@ -202,6 +202,10 @@ def launch_system(
     env = os.environ.copy()
     env["USERPROFILE"] = tempfile.gettempdir()
     env["HOME"] = tempfile.gettempdir()
+    if enable_monitor:
+        env["ST_EXTERNAL_MONITOR"] = "1"
+    else:
+        env["ST_DISABLE_BG_FETCH"] = "1"
     cmd = [sys.executable, "-m", "streamlit", "run", "app.py"]
     try:
         subprocess.run(cmd, env=env)

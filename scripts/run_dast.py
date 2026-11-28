@@ -46,6 +46,7 @@ def run_dast_audit() -> bool:
     env["PYTHONPATH"] = f"src{os.pathsep}."
     env["USERPROFILE"] = tempfile.gettempdir()
     env["HOME"] = tempfile.gettempdir()
+    env["ST_DISABLE_BG_FETCH"] = "1"
     proc = subprocess.Popen(
         [
             sys.executable,
