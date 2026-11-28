@@ -1,6 +1,8 @@
 <div align="center">
 
-# 🛡️ SurfaceTrace-IN
+<img src="assets/logo.png" alt="SurfaceTrace-IN Logo" width="140" />
+
+# SurfaceTrace-IN
 
 ### **Automated Surface-Web OSINT Pipeline & Review Dashboard for Dark-Web (`.onion`) Terrorism Footprints Targeting India**
 
@@ -183,7 +185,8 @@ python -m streamlit run app.py
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
 │                                SURFACETRACE-IN DASHBOARD                               │
 ├────────────────────────────────────────────────────────────────────────────────────────┤
-│  [Sidebar] Reviewer: Analyst | Show Full Address (Masked) | Theme: 🌓 Auto / ☀️ Light / 🌙 Dark │
+│  [Sidebar] Brand Logo | Reviewer | Show Full Address | Theme: 🌓 Auto / ☀️ Light / 🌙 Dark │
+│  [Sidebar] Live Digital Auto-Fetch Clock (30:00 MM:SS Countdown & Last Refresh Timestamp)│
 │  [Navigation]  🔘 1. Overview | 2. Leads | 3. Lead Detail | 4. Graph | 5. Volatility & Decay│
 ├────────────────────────────────────────────────────────────────────────────────────────┤
 │  PAGE 1: PIPELINE & INFRASTRUCTURE OVERVIEW                                            │

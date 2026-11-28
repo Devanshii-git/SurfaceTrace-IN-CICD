@@ -43,9 +43,11 @@ from st.volatility import (  # noqa: E402
     record_status_snapshot,
 )
 
+LOGO_PATH = Path(__file__).resolve().parent / "assets" / "logo.png"
+
 st.set_page_config(
     page_title="SurfaceTrace-IN Dashboard",
-    page_icon="🛡️",
+    page_icon=str(LOGO_PATH) if LOGO_PATH.exists() else "🛡️",
     layout="wide",
 )
 
@@ -92,7 +94,14 @@ def format_op_status(status: str | None) -> str:
 
 
 # --- Sidebar ---
-st.sidebar.title("SurfaceTrace-IN")
+if LOGO_PATH.exists():
+    _logo_c1, _logo_c2 = st.sidebar.columns([1, 2.6], vertical_alignment="center")
+    with _logo_c1:
+        st.image(str(LOGO_PATH), width=64)
+    with _logo_c2:
+        st.markdown("<h2 style='margin:0;padding:0;'>SurfaceTrace-IN</h2>", unsafe_allow_html=True)
+else:
+    st.sidebar.title("SurfaceTrace-IN")
 st.sidebar.caption("Surface-Web OSINT Discovery for Terrorism-related .onion Footprints")
 
 reviewer_name = st.sidebar.text_input("Reviewer Name", value="Analyst")
