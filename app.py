@@ -194,25 +194,53 @@ st.markdown(
     section[data-testid="stSidebar"] h3,
     section[data-testid="stSidebar"] p,
     section[data-testid="stSidebar"] label,
-    section[data-testid="stSidebar"] strong {{
+    section[data-testid="stSidebar"] strong,
+    section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] * {{
         color: var(--st-text) !important;
     }}
-    .stMarkdown h1, .stMarkdown h2, .stMarkdown h3,
-    .stMarkdown h4, .stMarkdown h5, .stMarkdown h6,
-    .stMarkdown p, .stMarkdown li, .stMarkdown strong, .stMarkdown em,
-    [data-testid="stHeadingWithActionElements"] h1,
-    [data-testid="stHeadingWithActionElements"] h2,
-    [data-testid="stHeadingWithActionElements"] h3,
-    [data-testid="stCaptionContainer"] p,
-    [data-testid="stWidgetLabel"] p,
-    [data-testid="stWidgetLabel"] label,
+    h1, h2, h3, h4, h5, h6,
+    [data-testid="stHeading"],
+    [data-testid="stHeading"] *,
+    [data-testid="stHeadingWithActionElements"],
+    [data-testid="stHeadingWithActionElements"] *,
+    [data-testid="stMarkdownContainer"] h1,
+    [data-testid="stMarkdownContainer"] h2,
+    [data-testid="stMarkdownContainer"] h3,
+    [data-testid="stMarkdownContainer"] h4,
+    [data-testid="stMarkdownContainer"] h5,
+    [data-testid="stMarkdownContainer"] h6,
+    [data-testid="stMarkdownContainer"] p,
+    [data-testid="stMarkdownContainer"] li,
+    [data-testid="stMarkdownContainer"] strong,
+    [data-testid="stMarkdownContainer"] em,
+    [data-testid="stWidgetLabel"],
+    [data-testid="stWidgetLabel"] *,
     div[role="radiogroup"] label p,
-    div[data-testid="stCheckbox"] label p,
-    div[data-testid="stExpander"] summary p,
-    div[data-testid="stExpander"] summary svg {{
+    div[role="radiogroup"] label div,
+    [data-testid="stCheckbox"] label p,
+    [data-testid="stCheckbox"] label span,
+    [data-testid="stExpander"] summary p,
+    [data-testid="stExpander"] summary span,
+    [data-testid="stExpander"] summary svg,
+    [data-testid="stSlider"] p,
+    [data-testid="stTickBarMin"],
+    [data-testid="stTickBarMax"],
+    [data-testid="stThumbValue"] {{
         color: var(--st-text) !important;
     }}
-    code, pre {{
+    [data-testid="stCaptionContainer"],
+    [data-testid="stCaptionContainer"] p,
+    [data-testid="stCaptionContainer"] span {{
+        color: var(--st-muted) !important;
+    }}
+    [data-testid="stTooltipHoverTarget"] svg {{
+        color: var(--st-muted) !important;
+        stroke: var(--st-muted) !important;
+    }}
+    code, pre,
+    [data-testid="stMarkdownContainer"] code,
+    [data-testid="stCaptionContainer"] code,
+    section[data-testid="stSidebar"] code {{
         background-color: var(--st-code-bg) !important;
         color: var(--st-code-text) !important;
         border: 1px solid var(--st-border) !important;
@@ -240,7 +268,7 @@ st.markdown(
         background-color: var(--st-code-bg) !important;
         color: var(--st-code-text) !important;
     }}
-    div[data-testid="stMetric"] {{
+    [data-testid="stMetric"] {{
         background-color: var(--st-card) !important;
         border: 1px solid var(--st-border) !important;
         border-top: 3px solid var(--st-accent) !important;
@@ -248,11 +276,20 @@ st.markdown(
         padding: 14px 16px;
         box-shadow: 0 2px 6px var(--st-shadow);
     }}
-    div[data-testid="stMetricLabel"] p {{
+    [data-testid="stMetricLabel"],
+    [data-testid="stMetricLabel"] p,
+    [data-testid="stMetricLabel"] div,
+    [data-testid="stMetricLabel"] span,
+    [data-testid="stMetricLabel"] label {{
         color: var(--st-muted) !important;
         font-weight: 600 !important;
     }}
-    div[data-testid="stMetricValue"] > div {{
+    [data-testid="stMetricLabel"] svg {{
+        color: var(--st-muted) !important;
+        stroke: var(--st-muted) !important;
+    }}
+    [data-testid="stMetricValue"],
+    [data-testid="stMetricValue"] > div {{
         color: var(--st-text) !important;
         font-weight: 700 !important;
     }}
