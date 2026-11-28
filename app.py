@@ -111,6 +111,11 @@ _LIGHT_VARS = """
     --st-btn-bg: #FFFFFF;
     --st-btn-text: #0F172A;
     --st-input-bg: #FFFFFF;
+    --st-hover: #EFF6FF;
+    --st-code-bg: #F1F5F9;
+    --st-code-text: #1E293B;
+    --st-alert-bg: #EFF6FF;
+    --st-alert-border: #BFDBFE;
     --st-shadow: rgba(15, 23, 42, 0.04);
 """
 
@@ -125,6 +130,11 @@ _DARK_VARS = """
     --st-btn-bg: #1E293B;
     --st-btn-text: #F8FAFC;
     --st-input-bg: #0F172A;
+    --st-hover: #334155;
+    --st-code-bg: #334155;
+    --st-code-text: #7DD3FC;
+    --st-alert-bg: #1E293B;
+    --st-alert-border: #38BDF8;
     --st-shadow: rgba(0, 0, 0, 0.35);
 """
 
@@ -144,16 +154,46 @@ st.markdown(
     f"""
     <style>
     {_root_css}
-    .stApp, header[data-testid="stHeader"] {{
+    .stApp, [data-testid="stAppViewContainer"], header[data-testid="stHeader"] {{
         background-color: var(--st-bg) !important;
         color: var(--st-text) !important;
     }}
-    section[data-testid="stSidebar"] {{
+    header[data-testid="stHeader"] button,
+    header[data-testid="stHeader"] svg {{
+        color: var(--st-text) !important;
+    }}
+    section[data-testid="stSidebar"],
+    section[data-testid="stSidebar"] > div {{
         background-color: var(--st-sidebar) !important;
         border-right: 1px solid var(--st-border) !important;
     }}
-    section[data-testid="stSidebar"] * {{
-        color: var(--st-text);
+    .stMarkdown h1, .stMarkdown h2, .stMarkdown h3,
+    .stMarkdown h4, .stMarkdown h5, .stMarkdown h6,
+    .stMarkdown p, .stMarkdown li,
+    [data-testid="stHeadingWithActionElements"] h1,
+    [data-testid="stHeadingWithActionElements"] h2,
+    [data-testid="stHeadingWithActionElements"] h3,
+    [data-testid="stCaptionContainer"] p,
+    [data-testid="stWidgetLabel"] p,
+    [data-testid="stWidgetLabel"] label,
+    div[role="radiogroup"] label p,
+    div[data-testid="stExpander"] summary p {{
+        color: var(--st-text) !important;
+    }}
+    code, pre {{
+        background-color: var(--st-code-bg) !important;
+        color: var(--st-code-text) !important;
+        border: 1px solid var(--st-border) !important;
+        border-radius: 5px;
+    }}
+    div[data-testid="stAlert"] {{
+        background-color: var(--st-alert-bg) !important;
+        border: 1px solid var(--st-alert-border) !important;
+        border-radius: 8px;
+    }}
+    div[data-testid="stAlert"] p,
+    div[data-testid="stAlert"] li {{
+        color: var(--st-text) !important;
     }}
     div[data-testid="stMetric"] {{
         background-color: var(--st-card) !important;
@@ -163,11 +203,11 @@ st.markdown(
         padding: 14px 16px;
         box-shadow: 0 2px 6px var(--st-shadow);
     }}
-    div[data-testid="stMetric"] label {{
+    div[data-testid="stMetricLabel"] p {{
         color: var(--st-muted) !important;
         font-weight: 600 !important;
     }}
-    div[data-testid="stMetricValue"] {{
+    div[data-testid="stMetricValue"] > div {{
         color: var(--st-text) !important;
         font-weight: 700 !important;
     }}
@@ -179,23 +219,67 @@ st.markdown(
         font-weight: 600;
         transition: all 0.15s ease;
     }}
+    .stButton > button p, .stDownloadButton > button p {{
+        color: var(--st-btn-text) !important;
+    }}
     .stButton > button:hover, .stDownloadButton > button:hover {{
         border-color: var(--st-accent) !important;
         color: var(--st-accent) !important;
         box-shadow: 0 2px 6px rgba(37, 99, 235, 0.16);
+    }}
+    .stButton > button:hover p, .stDownloadButton > button:hover p {{
+        color: var(--st-accent) !important;
     }}
     div[data-testid="stExpander"] {{
         background-color: var(--st-card) !important;
         border: 1px solid var(--st-border) !important;
         border-radius: 8px;
     }}
-    h1, h2, h3, h4, h5, h6, p, span, label, .stMarkdown, .stCaption {{
-        color: var(--st-text);
-    }}
-    div[data-baseweb="select"] > div, input, textarea {{
+    div[data-baseweb="select"] > div,
+    div[data-baseweb="base-input"] > div,
+    input, textarea {{
         background-color: var(--st-input-bg) !important;
         color: var(--st-text) !important;
         border-color: var(--st-border) !important;
+    }}
+    div[data-baseweb="select"] input,
+    div[data-baseweb="select"] svg {{
+        color: var(--st-text) !important;
+        fill: var(--st-text) !important;
+    }}
+    div[data-baseweb="select"] > div > div {{
+        color: var(--st-text) !important;
+    }}
+    span[data-baseweb="tag"] {{
+        background-color: #2563EB !important;
+        color: #FFFFFF !important;
+    }}
+    span[data-baseweb="tag"] span,
+    span[data-baseweb="tag"] svg {{
+        color: #FFFFFF !important;
+        fill: #FFFFFF !important;
+    }}
+    div[data-baseweb="popover"],
+    div[data-baseweb="menu"],
+    ul[role="listbox"],
+    li[role="option"] {{
+        background-color: var(--st-card) !important;
+        color: var(--st-text) !important;
+    }}
+    li[role="option"]:hover,
+    li[role="option"][aria-selected="true"] {{
+        background-color: var(--st-hover) !important;
+        color: var(--st-text) !important;
+    }}
+    div[data-baseweb="tooltip"] {{
+        background-color: var(--st-card) !important;
+        color: var(--st-text) !important;
+        border: 1px solid var(--st-border) !important;
+    }}
+    div[data-testid="stDataFrame"] {{
+        border: 1px solid var(--st-border) !important;
+        border-radius: 8px;
+        overflow: hidden;
     }}
     hr {{
         border-color: var(--st-border) !important;
