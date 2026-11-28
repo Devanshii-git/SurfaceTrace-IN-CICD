@@ -362,13 +362,19 @@ st.markdown(
     [data-testid="stMultiSelect"] > div:last-child > div {{
         height: auto !important;
         min-height: 40px !important;
+        max-width: 100% !important;
+        width: 100% !important;
+        box-sizing: border-box !important;
     }}
     [data-testid="stMultiSelectTagsContainer"],
     [data-testid="stMultiSelectTagsContainer"] > span {{
         display: flex !important;
         flex-wrap: wrap !important;
         gap: 4px !important;
-        overflow: visible !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        flex: 1 1 0% !important;
+        overflow: hidden !important;
         height: auto !important;
     }}
     [data-testid="stMultiSelectTagsContainer"] input {{

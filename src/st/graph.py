@@ -201,6 +201,11 @@ def render_interactive_network_html(nodes: list[dict[str, Any]], edges: list[dic
     position: relative;
     width: 100vw;
     height: 100vh;
+    background-color: #0B1120;
+    background-image: radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px);
+    background-size: 24px 24px;
+    border-radius: 10px;
+    overflow: hidden;
   }}
   canvas {{
     display: block;
@@ -283,12 +288,13 @@ def render_interactive_network_html(nodes: list[dict[str, Any]], edges: list[dic
     <div class="legend-item"><span class="legend-dot" style="background:#EF4444;"></span>High Priority Lead (Score ≥60)</div>
     <div class="legend-item"><span class="legend-dot" style="background:#F59E0B;"></span>Medium Priority Lead (30-59)</div>
     <div class="legend-item"><span class="legend-dot" style="background:#10B981;"></span>Low Priority Lead (&lt;30)</div>
-    <div class="legend-item"><span class="legend-dot" style="background:#38BDF8;"></span>Clearnet Collector Source</div>
-    <div style="margin-top: 6px; font-size: 10px; color: #94A3B8;">Drag nodes • Scroll to zoom • Drag space to pan</div>
+    <div class="legend-item"><span class="legend-dot" style="background:#38BDF8;"></span>Clearnet Collector Hub (Hexagon)</div>
+    <div style="margin-top: 6px; font-size: 10px; color: #94A3B8;">Hover to spotlight • Drag nodes • Scroll to zoom</div>
   </div>
   <div class="controls-overlay">
+    <button class="ctrl-btn" id="btn-toggle-labels">🏷️ Labels: Smart</button>
     <button class="ctrl-btn" id="btn-toggle-sim">⏸ Pause</button>
-    <button class="ctrl-btn" id="btn-reset-view">⟲ Reset View</button>
+    <button class="ctrl-btn" id="btn-reset-view">⟲ Fit View</button>
   </div>
   <div id="tooltip"></div>
 </div>
@@ -302,27 +308,71 @@ const ctx = canvas.getContext("2d");
 const container = document.getElementById("graph-container");
 const tooltip = document.getElementById("tooltip");
 
-let width, height;
+let width = 800, height = 600;
 function resize() {{
-  width = container.clientWidth;
-  height = container.clientHeight;
-  canvas.width = width * window.devicePixelRatio;
-  canvas.height = height * window.devicePixelRatio;
-  ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+  width = container.clientWidth || 800;
+  height = container.clientHeight || 600;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }}
 resize();
 window.addEventListener("resize", resize);
 
-// Position nodes initially in circles
+// Build adjacency lookup for hover spotlight & barycenter placement
 const nodeMap = new Map();
-nodes.forEach((n, idx) => {{
-  const angle = (idx / nodes.length) * 2 * Math.PI;
-  const radius = n.type === "source" ? 120 : 220 + (idx % 3) * 35;
-  n.x = width / 2 + Math.cos(angle) * radius + (Math.random() - 0.5) * 30;
-  n.y = height / 2 + Math.sin(angle) * radius + (Math.random() - 0.5) * 30;
+const adjMap = new Map();
+nodes.forEach(n => {{
+  nodeMap.set(n.id, n);
+  adjMap.set(n.id, new Set());
+}});
+edges.forEach(e => {{
+  if (adjMap.has(e.source)) adjMap.get(e.source).add(e.target);
+  if (adjMap.has(e.target)) adjMap.get(e.target).add(e.source);
+}});
+
+// Identify top 5 onion nodes by score for Smart Label visibility
+const topOnionIds = new Set(
+  nodes
+    .filter(n => n.type === "onion")
+    .sort((a, b) => (b.score || 0) - (a.score || 0))
+    .slice(0, 5)
+    .map(n => n.id)
+);
+
+// Place source hubs cleanly on a wide ring, then cluster onions around their connected hubs
+const sourceNodes = nodes.filter(n => n.type === "source");
+const onionNodes = nodes.filter(n => n.type === "onion");
+
+sourceNodes.forEach((n, idx) => {{
+  const angle = (idx / Math.max(1, sourceNodes.length)) * 2 * Math.PI - Math.PI / 2;
+  const radius = Math.min(width, height) * 0.36;
+  n.x = width / 2 + Math.cos(angle) * radius;
+  n.y = height / 2 + Math.sin(angle) * radius;
   n.vx = 0;
   n.vy = 0;
-  nodeMap.set(n.id, n);
+}});
+
+onionNodes.forEach((n, idx) => {{
+  const neighbors = Array.from(adjMap.get(n.id) || []).map(id => nodeMap.get(id)).filter(Boolean);
+  let bx = width / 2, by = height / 2;
+  if (neighbors.length > 0) {{
+    bx = neighbors.reduce((acc, s) => acc + s.x, 0) / neighbors.length;
+    by = neighbors.reduce((acc, s) => acc + s.y, 0) / neighbors.length;
+  }}
+  const angle = (idx / Math.max(1, onionNodes.length)) * 2 * Math.PI;
+  // Multi-source nodes sit closer to center; single-source nodes fan cleanly outward
+  const spread = neighbors.length > 1 ? 75 + (idx % 3) * 35 : 130 + (idx % 4) * 35;
+  const dirX = bx - width / 2;
+  const dirY = by - height / 2;
+  const dirLen = Math.sqrt(dirX * dirX + dirY * dirY) || 1;
+  const outwardX = neighbors.length === 1 ? (dirX / dirLen) * 90 : 0;
+  const outwardY = neighbors.length === 1 ? (dirY / dirLen) * 90 : 0;
+  n.x = bx + outwardX + Math.cos(angle) * spread;
+  n.y = by + outwardY + Math.sin(angle) * spread;
+  n.vx = 0;
+  n.vy = 0;
 }});
 
 let panX = 0, panY = 0, zoom = 1.0;
@@ -330,33 +380,41 @@ let isPanning = false, startPanX = 0, startPanY = 0;
 let draggedNode = null;
 let hoveredNode = null;
 let simRunning = true;
+let showAllLabels = false;
 
-// Force Simulation Parameters
-const REPULSION = 1400;
-const SPRING_LENGTH = 120;
-const SPRING_K = 0.04;
-const DAMPING = 0.84;
-const CENTER_PULL = 0.015;
+// Anti-Clutter Force Simulation Parameters
+const REPULSION = 4800;
+const SOURCE_REPULSION = 34000;
+const SPRING_LENGTH = 195;
+const SPRING_K = 0.03;
+const DAMPING = 0.80;
+const CENTER_PULL = 0.002;
 
 function stepSimulation() {{
-  if (!simRunning) return;
-
-  // 1. Repulsion between all nodes
+  // 1. Repulsion & minimum collision spacing between all nodes
   for (let i = 0; i < nodes.length; i++) {{
     for (let j = i + 1; j < nodes.length; j++) {{
       const n1 = nodes[i];
       const n2 = nodes[j];
       const dx = n2.x - n1.x;
       const dy = n2.y - n1.y;
-      const distSq = dx * dx + dy * dy + 100;
+      const distSq = dx * dx + dy * dy + 80;
       const dist = Math.sqrt(distSq);
-      const force = REPULSION / distSq;
+
+      const bothSources = (n1.type === "source" && n2.type === "source");
+      const rep = bothSources ? SOURCE_REPULSION : REPULSION;
+      let force = rep / distSq;
+
+      // Hard collision push to stop overlapping nodes/labels
+      const minDist = bothSources ? (n1.size + n2.size + 130) : (n1.size + n2.size + 48);
+      if (dist < minDist) {{
+        force += (minDist - dist) * 0.16;
+      }}
+
       const fx = (dx / dist) * force;
       const fy = (dy / dist) * force;
-      n1.vx -= fx;
-      n1.vy -= fy;
-      n2.vx += fx;
-      n2.vy += fy;
+      if (n1 !== draggedNode) {{ n1.vx -= fx; n1.vy -= fy; }}
+      if (n2 !== draggedNode) {{ n2.vx += fx; n2.vy += fy; }}
     }}
   }}
 
@@ -371,13 +429,11 @@ function stepSimulation() {{
     const force = (dist - SPRING_LENGTH) * SPRING_K;
     const fx = (dx / dist) * force;
     const fy = (dy / dist) * force;
-    source.vx += fx;
-    source.vy += fy;
-    target.vx -= fx;
-    target.vy -= fy;
+    if (source !== draggedNode) {{ source.vx += fx; source.vy += fy; }}
+    if (target !== draggedNode) {{ target.vx -= fx; target.vy -= fy; }}
   }});
 
-  // 3. Center gravity & update position
+  // 3. Gentle center pull & velocity damping
   const cx = width / 2;
   const cy = height / 2;
   nodes.forEach(n => {{
@@ -386,9 +442,70 @@ function stepSimulation() {{
     n.vy += (cy - n.y) * CENTER_PULL;
     n.vx *= DAMPING;
     n.vy *= DAMPING;
+    // Clamp max velocity per tick to prevent jitter
+    n.vx = Math.max(-14, Math.min(14, n.vx));
+    n.vy = Math.max(-14, Math.min(14, n.vy));
     n.x += n.vx;
     n.y += n.vy;
   }});
+}}
+
+function autoFit() {{
+  if (nodes.length === 0) return;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  nodes.forEach(n => {{
+    minX = Math.min(minX, n.x - n.size - 40);
+    maxX = Math.max(maxX, n.x + n.size + 40);
+    minY = Math.min(minY, n.y - n.size - 25);
+    maxY = Math.max(maxY, n.y + n.size + 35);
+  }});
+  const graphW = Math.max(200, maxX - minX);
+  const graphH = Math.max(200, maxY - minY);
+  // Leave comfortable padding around legend (left) & controls (top-right)
+  const availW = Math.max(200, width - 160);
+  const availH = Math.max(200, height - 70);
+  zoom = Math.max(0.45, Math.min(1.15, Math.min(availW / graphW, availH / graphH)));
+  const centerX = (minX + maxX) / 2;
+  const centerY = (minY + maxY) / 2;
+  panX = (width / 2 + 55) - centerX * zoom;
+  panY = (height / 2 + 10) - centerY * zoom;
+}}
+
+// Pre-settle physics layout silently so graph opens clean & uncluttered
+for (let step = 0; step < 90; step++) {{
+  stepSimulation();
+}}
+autoFit();
+
+function drawHexagon(x, y, r) {{
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {{
+    const a = (Math.PI / 3) * i - Math.PI / 6;
+    const px = x + r * Math.cos(a);
+    const py = y + r * Math.sin(a);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }}
+  ctx.closePath();
+}}
+
+function drawLabelPill(text, x, y, bold, highlight) {{
+  ctx.font = bold ? "bold 11px -apple-system, sans-serif" : "600 10px -apple-system, sans-serif";
+  const metrics = ctx.measureText(text);
+  const padX = 6, padY = 3;
+  const w = metrics.width + padX * 2;
+  const h = 15;
+  ctx.fillStyle = highlight ? "rgba(15, 23, 42, 0.94)" : "rgba(15, 23, 42, 0.78)";
+  ctx.beginPath();
+  ctx.roundRect(x - w / 2, y - h / 2, w, h, 4);
+  ctx.fill();
+  ctx.strokeStyle = highlight ? "rgba(56, 189, 248, 0.7)" : "rgba(148, 163, 184, 0.25)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = "#F8FAFC";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, x, y + 0.5);
 }}
 
 function render() {{
@@ -398,50 +515,106 @@ function render() {{
   ctx.translate(panX, panY);
   ctx.scale(zoom, zoom);
 
-  // Draw Edges
-  edges.forEach(e => {{
+  const hoverNeighbors = hoveredNode ? adjMap.get(hoveredNode.id) : null;
+
+  // 1. Draw subtle quadratic curved Edges
+  edges.forEach((e, idx) => {{
     const s = nodeMap.get(e.source);
     const t = nodeMap.get(e.target);
     if (!s || !t) return;
 
+    const isHighlighted = hoveredNode && (hoveredNode.id === s.id || hoveredNode.id === t.id);
+    const dimmed = hoveredNode && !isHighlighted;
+
+    const mx = (s.x + t.x) / 2;
+    const my = (s.y + t.y) / 2;
+    const dx = t.x - s.x;
+    const dy = t.y - s.y;
+    const curveSign = (idx % 2 === 0 ? 1 : -1);
+    const cx = mx - dy * 0.08 * curveSign;
+    const cy = my + dx * 0.08 * curveSign;
+
     ctx.beginPath();
     ctx.moveTo(s.x, s.y);
-    ctx.lineTo(t.x, t.y);
-    ctx.strokeStyle = (hoveredNode && (hoveredNode.id === s.id || hoveredNode.id === t.id))
-      ? "#38BDF8"
-      : "rgba(148, 163, 184, 0.25)";
-    ctx.lineWidth = (hoveredNode && (hoveredNode.id === s.id || hoveredNode.id === t.id)) ? 2.5 : 1.2;
+    ctx.quadraticCurveTo(cx, cy, t.x, t.y);
+    if (isHighlighted) {{
+      ctx.strokeStyle = e.color || "#38BDF8";
+      ctx.globalAlpha = 0.92;
+      ctx.lineWidth = 2.4;
+    }} else if (dimmed) {{
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+      ctx.globalAlpha = 0.4;
+      ctx.lineWidth = 0.8;
+    }} else {{
+      ctx.strokeStyle = e.color || "rgba(148, 163, 184, 0.35)";
+      ctx.globalAlpha = 0.28;
+      ctx.lineWidth = 1.15;
+    }}
     ctx.stroke();
+    ctx.globalAlpha = 1.0;
   }});
 
-  // Draw Nodes
-  nodes.forEach(n => {{
+  // 2. Draw Nodes (draw dimmed/regular onions first, then sources & hovered on top)
+  const orderedNodes = [...nodes].sort((a, b) => {{
+    if (a === hoveredNode) return 1;
+    if (b === hoveredNode) return -1;
+    if (a.type === "source" && b.type !== "source") return 1;
+    if (a.type !== "source" && b.type === "source") return -1;
+    return 0;
+  }});
+
+  orderedNodes.forEach(n => {{
     const isHovered = hoveredNode === n;
-    ctx.beginPath();
-    ctx.arc(n.x, n.y, n.size + (isHovered ? 4 : 0), 0, Math.PI * 2);
+    const isNeighbor = hoverNeighbors && hoverNeighbors.has(n.id);
+    const dimmed = hoveredNode && !isHovered && !isNeighbor;
+
+    ctx.globalAlpha = dimmed ? 0.18 : 1.0;
+
+    const r = n.size + (isHovered ? 4 : 0);
+    if (n.type === "source") {{
+      drawHexagon(n.x, n.y, r + 2);
+    }} else {{
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+    }}
+
     ctx.fillStyle = n.color;
     ctx.shadowColor = n.color;
-    ctx.shadowBlur = isHovered ? 16 : (n.type === "source" ? 8 : 4);
+    ctx.shadowBlur = isHovered ? 18 : (n.type === "source" ? 10 : 4);
     ctx.fill();
     ctx.shadowBlur = 0;
 
-    // Node border
-    ctx.lineWidth = isHovered ? 3 : 1.5;
-    ctx.strokeStyle = isHovered ? "#FFFFFF" : "rgba(255, 255, 255, 0.6)";
+    ctx.lineWidth = isHovered ? 3 : (n.type === "source" ? 2.2 : 1.4);
+    ctx.strokeStyle = isHovered ? "#FFFFFF" : "rgba(255, 255, 255, 0.75)";
     ctx.stroke();
 
-    // Node text label
-    ctx.fillStyle = "#F8FAFC";
-    ctx.font = n.type === "source" ? "bold 11px sans-serif" : "10px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText(n.label, n.x, n.y + n.size + 13);
+    ctx.globalAlpha = 1.0;
+  }});
+
+  // 3. Draw Label Pills in a separate top pass so nodes never obscure labels
+  orderedNodes.forEach(n => {{
+    const isHovered = hoveredNode === n;
+    const isNeighbor = hoverNeighbors && hoverNeighbors.has(n.id);
+    const dimmed = hoveredNode && !isHovered && !isNeighbor;
+    const r = n.size + (isHovered ? 4 : 0);
+    const shouldShowLabel = (
+      showAllLabels ||
+      n.type === "source" ||
+      isHovered ||
+      isNeighbor ||
+      (!hoveredNode && topOnionIds.has(n.id)) ||
+      zoom >= 1.35
+    );
+    if (shouldShowLabel && !dimmed) {{
+      drawLabelPill(n.label, n.x, n.y + r + 14, n.type === "source", isHovered || isNeighbor);
+    }}
   }});
 
   ctx.restore();
 }}
 
 function loop() {{
-  stepSimulation();
+  if (simRunning) stepSimulation();
   render();
   requestAnimationFrame(loop);
 }}
@@ -462,7 +635,7 @@ function findNodeAt(worldX, worldY) {{
     const n = nodes[i];
     const dx = n.x - worldX;
     const dy = n.y - worldY;
-    if (Math.sqrt(dx * dx + dy * dy) <= n.size + 5) {{
+    if (Math.sqrt(dx * dx + dy * dy) <= n.size + 7) {{
       return n;
     }}
   }}
@@ -496,8 +669,8 @@ window.addEventListener("mousemove", evt => {{
     hoveredNode = node;
     if (node) {{
       tooltip.style.display = "block";
-      tooltip.style.left = (pos.screenX + 15) + "px";
-      tooltip.style.top = (pos.screenY + 15) + "px";
+      tooltip.style.left = Math.min(width - 290, pos.screenX + 15) + "px";
+      tooltip.style.top = Math.min(height - 130, pos.screenY + 15) + "px";
       if (node.type === "onion") {{
         tooltip.innerHTML = `
           <strong style="color:${{node.color}};">${{node.label}}</strong><br/>
@@ -508,10 +681,11 @@ window.addEventListener("mousemove", evt => {{
           • Documents: ${{node.doc_count}}
         `;
       }} else {{
+        const connectedCount = (adjMap.get(node.id) || new Set()).size;
         tooltip.innerHTML = `
           <strong style="color:${{node.color}};">${{node.label}}</strong><br/>
-          Clearnet Collector Pillar<br/>
-          Click/drag to inspect connected hidden service leads.
+          Clearnet Collector Pillar (${{connectedCount}} linked leads)<br/>
+          Hover or drag to inspect connected hidden services.
         `;
       }}
     }} else {{
@@ -536,15 +710,18 @@ canvas.addEventListener("wheel", evt => {{
 }}, {{ passive: false }});
 
 // Control Buttons
+document.getElementById("btn-toggle-labels").addEventListener("click", () => {{
+  showAllLabels = !showAllLabels;
+  document.getElementById("btn-toggle-labels").innerText = showAllLabels ? "🏷️ Labels: All" : "🏷️ Labels: Smart";
+}});
+
 document.getElementById("btn-toggle-sim").addEventListener("click", () => {{
   simRunning = !simRunning;
   document.getElementById("btn-toggle-sim").innerText = simRunning ? "⏸ Pause" : "▶ Resume";
 }});
 
 document.getElementById("btn-reset-view").addEventListener("click", () => {{
-  panX = 0;
-  panY = 0;
-  zoom = 1.0;
+  autoFit();
 }});
 </script>
 </body>
