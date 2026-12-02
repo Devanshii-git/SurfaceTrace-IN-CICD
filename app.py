@@ -17,7 +17,7 @@ import json
 import os
 import sqlite3
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 # Ensure src is on sys.path
@@ -549,24 +549,7 @@ def _render_refresh_clock() -> None:
     _last_iso = _sched.get("last_refresh_at") or ""
     _next_iso = _sched.get("next_refresh_at") or ""
     _is_active = _sched.get("active", True)
-    _is_syncing = _sched.get("syncing", False)
-
-    # Keep a stable fallback next_refresh_at across page navigation if DB sync is still starting
-    if _is_active and not _next_iso:
-        now_utc = datetime.now(timezone.utc)
-        cached_next = st.session_state.get("clock_fallback_next")
-        if cached_next:
-            try:
-                cached_dt = datetime.fromisoformat(cached_next)
-                if cached_dt > now_utc:
-                    _next_iso = cached_next
-            except Exception:
-                pass
-        if not _next_iso:
-            _next_iso = (now_utc + timedelta(seconds=15)).isoformat()
-            st.session_state["clock_fallback_next"] = _next_iso
-    elif _next_iso:
-        st.session_state["clock_fallback_next"] = _next_iso
+    _is_syncing = _sched.get("syncing", False) or (_is_active and not _next_iso)
 
     if theme_mode == "☀️ Light":
         _clk_root_css = ":root { --c-bg:#FFFFFF;--c-border:#CBD5E1;--c-text:#0F172A;--c-muted:#475569;--c-accent:#2563EB;--c-digit-bg:#F1F5F9;--c-green:#10B981; }"
@@ -732,7 +715,7 @@ def _render_refresh_clock() -> None:
       }}
       let rem = Math.floor((nextMs - Date.now()) / 1000);
       if (rem <= 0) {{
-        el.textContent = "00:00";
+        el.textContent = "SYNCING";
         bar.style.width = "100%";
         return;
       }}
@@ -756,7 +739,7 @@ with st.sidebar:
     if os.environ.get("ST_DISABLE_BG_FETCH") == "1":
         _render_refresh_clock()
     else:
-        @st.fragment(run_every=15)
+        @st.fragment(run_every=5)
         def _live_clock_fragment() -> None:
             _render_refresh_clock()
 

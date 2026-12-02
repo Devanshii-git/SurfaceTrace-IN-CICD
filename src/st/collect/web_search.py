@@ -51,7 +51,7 @@ def search(query: str, max_results: int = 10) -> list[dict]:
     try:
         url = f"{SEARXNG_URL}/search"
         params = {"q": query, "format": "json"}
-        resp = requests.get(url, params=params, timeout=10)
+        resp = requests.get(url, params=params, timeout=2)
         if resp.status_code == 200:
             data = resp.json()
             for r in data.get("results", [])[:max_results]:

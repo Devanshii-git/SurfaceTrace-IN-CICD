@@ -257,10 +257,9 @@ def _scheduler_loop(interval: int, limit: int) -> None:
             if _STOP_EVENT.wait(timeout=wait_sec):
                 break
         else:
-            # Brief startup buffer (10s) before executing overdue cycle
-            _NEXT_REFRESH_AT = datetime.now(timezone.utc) + timedelta(seconds=10)
-            set_scheduler_meta(next_refresh_at=_NEXT_REFRESH_AT.isoformat(), syncing=False)
-            if _STOP_EVENT.wait(timeout=10):
+            # Brief startup buffer (3s) before executing overdue cycle
+            set_scheduler_meta(syncing=True)
+            if _STOP_EVENT.wait(timeout=3):
                 break
 
         try:

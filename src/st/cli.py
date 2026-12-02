@@ -5,10 +5,18 @@ Provides the Typer CLI commands: collect, fetch, extract, score, run-all, export
 """
 from __future__ import annotations
 
+import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
+
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 import typer
 
@@ -197,7 +205,7 @@ def export_stix_cmd(
 def monitor_cmd(
     interval: int = typer.Option(1800, "--interval", "-i", help="Interval between surveillance cycles in seconds (default: 1800 / 30 mins)"),
     max_cycles: Optional[int] = typer.Option(None, "--max-cycles", "-c", help="Max cycles to run before exiting (default: infinite)"),
-    limit: int = typer.Option(50, "--limit", help="Max documents to fetch per cycle"),
+    limit: int = typer.Option(20, "--limit", help="Max documents to fetch per cycle"),
     alert_band: str = typer.Option("high", "--alert-band", "-a", help="Trigger alert on new leads in this band: high, medium, low"),
     source: Optional[str] = typer.Option(None, "--source", "-s", help="Specific collector to run: seed, ahmia, github, rss, web_search (default: all)"),
 ) -> None:

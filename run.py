@@ -173,10 +173,14 @@ def launch_system(
             "--alert-band",
             alert_band,
         ]
+        monitor_env = os.environ.copy()
+        monitor_env["PYTHONIOENCODING"] = "utf-8"
+        monitor_env["PYTHONUTF8"] = "1"
         monitor_proc = subprocess.Popen(
             monitor_cmd,
             stdout=log_file_handle,
             stderr=subprocess.STDOUT,
+            env=monitor_env,
         )
         print(f"      ✓ Daemon active (PID: {monitor_proc.pid}) — checking every {interval}s ({interval // 60} mins).")
         print("      ✓ Live surveillance activity logged to -> output/surveillance.log")
