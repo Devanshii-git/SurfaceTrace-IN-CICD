@@ -96,6 +96,11 @@ def init_db(db_path: Path | str | None = None) -> None:
               recorded_at TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS app_meta (
+              key TEXT PRIMARY KEY,
+              value TEXT NOT NULL
+            );
+
             CREATE INDEX IF NOT EXISTS idx_documents_status ON documents(status);
             CREATE INDEX IF NOT EXISTS idx_mentions_onion ON onion_mentions(onion);
             CREATE INDEX IF NOT EXISTS idx_leads_score ON leads(score DESC);

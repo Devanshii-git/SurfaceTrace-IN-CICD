@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +45,72 @@ def _load_queries(queries_file: Path | str | None = None) -> list[str]:
     return queries or ['"terrorism in India" "dark web" forum']
 
 
+def _ensure_meta_table(conn) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS app_meta (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        );
+        """
+    )
+
+
+def set_scheduler_meta(
+    last_refresh_at: str | None = None,
+    next_refresh_at: str | None = None,
+    syncing: bool | None = None,
+    db_path: Path | str | None = None,
+) -> None:
+    """Persist scheduler timestamps and sync state in SQLite app_meta."""
+    try:
+        init_db(db_path)
+        conn = get_conn(db_path)
+        _ensure_meta_table(conn)
+        updates: list[tuple[str, str]] = []
+        if last_refresh_at is not None:
+            updates.append(("scheduler_last_refresh_at", last_refresh_at))
+        if next_refresh_at is not None:
+            updates.append(("scheduler_next_refresh_at", next_refresh_at))
+        if syncing is not None:
+            updates.append(("scheduler_syncing", "1" if syncing else "0"))
+        if updates:
+            with conn:
+                conn.executemany(
+                    "INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)",
+                    updates,
+                )
+        conn.close()
+    except Exception:
+        pass
+
+
+def get_scheduler_meta(db_path: Path | str | None = None) -> dict[str, str]:
+    """Read persisted scheduler metadata from SQLite app_meta."""
+    try:
+        conn = get_conn(db_path)
+        _ensure_meta_table(conn)
+        cur = conn.cursor()
+        cur.execute("SELECT key, value FROM app_meta WHERE key LIKE 'scheduler_%'")
+        data = {r["key"]: r["value"] for r in cur.fetchall()}
+        conn.close()
+        return data
+    except Exception:
+        return {}
+
+
+def _parse_iso_dt(ts: str | None) -> datetime | None:
+    if not ts:
+        return None
+    try:
+        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
+    except Exception:
+        return None
+
+
 def run_fetch_cycle(
     source: str | None = None,
     limit: int = 50,
@@ -53,6 +119,7 @@ def run_fetch_cycle(
 ) -> dict[str, Any]:
     """Execute one complete collect -> fetch -> extract -> score -> snapshot cycle."""
     init_db()
+    set_scheduler_meta(syncing=True)
     started_at = datetime.now(timezone.utc).isoformat()
     queries = _load_queries(queries_file)
 
@@ -102,6 +169,7 @@ def run_fetch_cycle(
 
     global _LAST_REFRESH_AT
     _LAST_REFRESH_AT = datetime.now(timezone.utc)
+    set_scheduler_meta(last_refresh_at=_LAST_REFRESH_AT.isoformat(), syncing=False)
 
     return {
         "collected": collected,
@@ -140,63 +208,69 @@ def _seconds_since_last_collect() -> float | None:
 
 def get_scheduler_status(interval: int = AUTO_FETCH_INTERVAL_SECONDS) -> dict[str, Any]:
     """Return auto-fetch status, last refresh timestamp, and next scheduled refresh time."""
-    from datetime import timedelta
-
     now = datetime.now(timezone.utc)
     disabled = os.environ.get("ST_DISABLE_BG_FETCH") == "1"
-    last_dt = _LAST_REFRESH_AT or _last_collect_dt()
+    meta = get_scheduler_meta()
+
+    meta_last = _parse_iso_dt(meta.get("scheduler_last_refresh_at"))
+    collect_last = _last_collect_dt()
+    candidates = [dt for dt in (_LAST_REFRESH_AT, meta_last, collect_last) if dt is not None]
+    last_dt = max(candidates) if candidates else None
 
     if disabled:
         return {
             "active": False,
+            "syncing": False,
             "interval_seconds": interval,
             "last_refresh_at": last_dt.isoformat() if last_dt else None,
             "next_refresh_at": None,
         }
 
-    next_dt = _NEXT_REFRESH_AT
-    if next_dt is None or next_dt <= now:
-        if last_dt is not None:
-            candidate = last_dt + timedelta(seconds=interval)
-            if candidate > now:
-                next_dt = candidate
-            else:
-                next_dt = now + timedelta(seconds=interval)
-        else:
-            next_dt = now + timedelta(seconds=interval)
+    syncing = meta.get("scheduler_syncing") == "1"
+    meta_next = _parse_iso_dt(meta.get("scheduler_next_refresh_at"))
+    next_dt = _NEXT_REFRESH_AT if (_NEXT_REFRESH_AT and _NEXT_REFRESH_AT > now) else None
+    if next_dt is None and meta_next and meta_next > now:
+        next_dt = meta_next
+    if next_dt is None and last_dt is not None:
+        candidate = last_dt + timedelta(seconds=interval)
+        if candidate > now:
+            next_dt = candidate
 
     return {
         "active": True,
+        "syncing": syncing,
         "interval_seconds": interval,
         "last_refresh_at": last_dt.isoformat() if last_dt else None,
-        "next_refresh_at": next_dt.isoformat(),
+        "next_refresh_at": next_dt.isoformat() if next_dt else None,
     }
 
 
 def _scheduler_loop(interval: int, limit: int) -> None:
-    from datetime import timedelta
-
     global _NEXT_REFRESH_AT
-
-    # Brief startup wait so UI / server finishes initializing first
-    _NEXT_REFRESH_AT = datetime.now(timezone.utc) + timedelta(seconds=15)
-    if _STOP_EVENT.wait(timeout=15):
-        return
 
     while not _STOP_EVENT.is_set():
         elapsed = _seconds_since_last_collect()
         if elapsed is not None and elapsed < interval:
             wait_sec = max(1.0, interval - elapsed)
             _NEXT_REFRESH_AT = datetime.now(timezone.utc) + timedelta(seconds=wait_sec)
+            set_scheduler_meta(next_refresh_at=_NEXT_REFRESH_AT.isoformat(), syncing=False)
             if _STOP_EVENT.wait(timeout=wait_sec):
+                break
+        else:
+            # Brief startup buffer (10s) before executing overdue cycle
+            _NEXT_REFRESH_AT = datetime.now(timezone.utc) + timedelta(seconds=10)
+            set_scheduler_meta(next_refresh_at=_NEXT_REFRESH_AT.isoformat(), syncing=False)
+            if _STOP_EVENT.wait(timeout=10):
                 break
 
         try:
             run_fetch_cycle(limit=limit, refresh_exports=True)
         except Exception as exc:
             logger.warning("Auto-fetch cycle encountered an error: %s", exc)
+            set_scheduler_meta(syncing=False)
 
         _NEXT_REFRESH_AT = datetime.now(timezone.utc) + timedelta(seconds=interval)
+        set_scheduler_meta(next_refresh_at=_NEXT_REFRESH_AT.isoformat(), syncing=False)
         if _STOP_EVENT.wait(timeout=interval):
             break
 

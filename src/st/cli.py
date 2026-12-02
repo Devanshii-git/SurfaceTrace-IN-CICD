@@ -6,7 +6,7 @@ Provides the Typer CLI commands: collect, fetch, extract, score, run-all, export
 from __future__ import annotations
 
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -206,6 +206,7 @@ def monitor_cmd(
     Continuously polls surface-web feeds (Ahmia, RSS, GitHub), executes the cryptographic gate,
     updates the database, and flags new high-priority threat leads with terminal alerts.
     """
+    from st.scheduler import set_scheduler_meta
     from st.volatility import record_status_snapshot
 
     init_db()
@@ -223,6 +224,7 @@ def monitor_cmd(
             cycle += 1
             now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
             typer.echo(f"\n[Cycle #{cycle} @ {now_str}] Executing surveillance cycle...")
+            set_scheduler_meta(syncing=True)
 
             # Snapshot known leads before cycle
             conn = get_conn()
@@ -256,6 +258,14 @@ def monitor_cmd(
                 export_stix(output_path=out_dir / "threat_intel_stix.json", masked=True, min_band="all")
             except Exception:
                 pass
+
+            done_dt = datetime.now(timezone.utc)
+            next_dt = done_dt + timedelta(seconds=interval) if interval > 0 else done_dt
+            set_scheduler_meta(
+                last_refresh_at=done_dt.isoformat(),
+                next_refresh_at=next_dt.isoformat(),
+                syncing=False,
+            )
 
             # Detect brand new or newly elevated alert-band leads
             target_bands = {"high": ["high"], "medium": ["high", "medium"], "low": ["high", "medium", "low"]}.get(alert_band.lower(), ["high"])

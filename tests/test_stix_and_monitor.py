@@ -163,9 +163,16 @@ def test_auto_fetch_scheduler_30min_default(tmp_path: Path, mock_stix_db: Path, 
 
     status = get_scheduler_status()
     assert status["active"] is True
+    assert status["syncing"] is False
     assert status["interval_seconds"] == 1800
     assert status["last_refresh_at"] is not None
     assert status["next_refresh_at"] is not None
+
+    from st.scheduler import get_scheduler_meta
+
+    meta = get_scheduler_meta(mock_stix_db)
+    assert "scheduler_last_refresh_at" in meta
+    assert meta.get("scheduler_syncing") == "0"
 
     monkeypatch.setenv("ST_DISABLE_BG_FETCH", "1")
     assert start_background_scheduler() is None

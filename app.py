@@ -17,7 +17,7 @@ import json
 import os
 import sqlite3
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # Ensure src is on sys.path
@@ -532,28 +532,59 @@ _bg_scheduler_active = _ensure_auto_fetch_daemon()
 conn = get_connection()
 
 # Digital Refresh Clock & Auto-Fetch Status Widget in Sidebar
-_sched = get_scheduler_status(interval=AUTO_FETCH_INTERVAL_SECONDS)
-_last_iso = _sched.get("last_refresh_at") or ""
-_next_iso = _sched.get("next_refresh_at") or ""
-_is_active = _sched.get("active", True)
+def _format_local_ts(iso_ts: str) -> str:
+    if not iso_ts:
+        return "Pending initial scan"
+    try:
+        dt = datetime.fromisoformat(iso_ts.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+    except Exception:
+        return iso_ts[:19].replace("T", " ")
 
-if theme_mode == "☀️ Light":
-    _clk_root_css = ":root { --c-bg:#FFFFFF;--c-border:#CBD5E1;--c-text:#0F172A;--c-muted:#475569;--c-accent:#2563EB;--c-digit-bg:#F1F5F9;--c-green:#10B981; }"
-elif theme_mode == "🌙 Dark":
-    _clk_root_css = ":root { --c-bg:#0F172A;--c-border:#334155;--c-text:#F8FAFC;--c-muted:#94A3B8;--c-accent:#38BDF8;--c-digit-bg:#1E293B;--c-green:#34D399; }"
-else:
-    _clk_root_css = (
-        ":root { --c-bg:#FFFFFF;--c-border:#CBD5E1;--c-text:#0F172A;--c-muted:#475569;--c-accent:#2563EB;--c-digit-bg:#F1F5F9;--c-green:#10B981; } "
-        "@media (prefers-color-scheme: dark) { "
-        ":root { --c-bg:#0F172A;--c-border:#334155;--c-text:#F8FAFC;--c-muted:#94A3B8;--c-accent:#38BDF8;--c-digit-bg:#1E293B;--c-green:#34D399; } "
-        "}"
-    )
 
-_last_fmt = _last_iso[:19].replace("T", " ") + " UTC" if _last_iso else "Pending initial scan"
-_status_badge = "LIVE • 30m" if _is_active else "PAUSED"
-_dot_color = "#10B981" if _is_active else "#94A3B8"
+def _render_refresh_clock() -> None:
+    _sched = get_scheduler_status(interval=AUTO_FETCH_INTERVAL_SECONDS)
+    _last_iso = _sched.get("last_refresh_at") or ""
+    _next_iso = _sched.get("next_refresh_at") or ""
+    _is_active = _sched.get("active", True)
+    _is_syncing = _sched.get("syncing", False)
 
-_clock_html = f"""
+    # Keep a stable fallback next_refresh_at across page navigation if DB sync is still starting
+    if _is_active and not _next_iso:
+        now_utc = datetime.now(timezone.utc)
+        cached_next = st.session_state.get("clock_fallback_next")
+        if cached_next:
+            try:
+                cached_dt = datetime.fromisoformat(cached_next)
+                if cached_dt > now_utc:
+                    _next_iso = cached_next
+            except Exception:
+                pass
+        if not _next_iso:
+            _next_iso = (now_utc + timedelta(seconds=15)).isoformat()
+            st.session_state["clock_fallback_next"] = _next_iso
+    elif _next_iso:
+        st.session_state["clock_fallback_next"] = _next_iso
+
+    if theme_mode == "☀️ Light":
+        _clk_root_css = ":root { --c-bg:#FFFFFF;--c-border:#CBD5E1;--c-text:#0F172A;--c-muted:#475569;--c-accent:#2563EB;--c-digit-bg:#F1F5F9;--c-green:#10B981; }"
+    elif theme_mode == "🌙 Dark":
+        _clk_root_css = ":root { --c-bg:#0F172A;--c-border:#334155;--c-text:#F8FAFC;--c-muted:#94A3B8;--c-accent:#38BDF8;--c-digit-bg:#1E293B;--c-green:#34D399; }"
+    else:
+        _clk_root_css = (
+            ":root { --c-bg:#FFFFFF;--c-border:#CBD5E1;--c-text:#0F172A;--c-muted:#475569;--c-accent:#2563EB;--c-digit-bg:#F1F5F9;--c-green:#10B981; } "
+            "@media (prefers-color-scheme: dark) { "
+            ":root { --c-bg:#0F172A;--c-border:#334155;--c-text:#F8FAFC;--c-muted:#94A3B8;--c-accent:#38BDF8;--c-digit-bg:#1E293B;--c-green:#34D399; } "
+            "}"
+        )
+
+    _last_fmt = _format_local_ts(_last_iso)
+    _status_badge = "SYNCING" if _is_syncing else ("LIVE • 30m" if _is_active else "PAUSED")
+    _dot_color = "#F59E0B" if _is_syncing else ("#10B981" if _is_active else "#94A3B8")
+
+    _clock_html = f"""
 <!DOCTYPE html>
 <html>
 <head>
@@ -588,7 +619,7 @@ _clock_html = f"""
     gap: 5px;
     font-size: 10px;
     font-weight: 700;
-    color: var(--c-green);
+    color: {_dot_color};
   }}
   .dot {{
     width: 7px;
@@ -663,17 +694,28 @@ _clock_html = f"""
     </div>
     <div class="bar-bg"><div class="bar-fill" id="progress"></div></div>
     <div class="last-row">
-      Last Refresh:<br/>
+      Last Refresh (Local):<br/>
       <span class="last-ts" id="last-ts">{_last_fmt}</span>
     </div>
   </div>
   <script>
     const active = {str(_is_active).lower()};
+    const syncing = {str(_is_syncing).lower()};
     const intervalSec = {int(AUTO_FETCH_INTERVAL_SECONDS)};
+    const lastIso = "{_last_iso}";
     const nextIso = "{_next_iso}";
     let nextMs = nextIso ? Date.parse(nextIso) : (Date.now() + intervalSec * 1000);
 
     function pad(n) {{ return n < 10 ? "0" + n : "" + n; }}
+
+    if (lastIso) {{
+      const d = new Date(lastIso);
+      if (!isNaN(d.getTime())) {{
+        const localStr = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+          " " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+        document.getElementById("last-ts").textContent = localStr;
+      }}
+    }}
 
     function tick() {{
       const el = document.getElementById("timer");
@@ -683,11 +725,15 @@ _clock_html = f"""
         bar.style.width = "0%";
         return;
       }}
+      if (syncing) {{
+        el.textContent = "SYNCING";
+        bar.style.width = "100%";
+        return;
+      }}
       let rem = Math.floor((nextMs - Date.now()) / 1000);
       if (rem <= 0) {{
         el.textContent = "00:00";
         bar.style.width = "100%";
-        nextMs = Date.now() + intervalSec * 1000;
         return;
       }}
       const mins = Math.floor(rem / 60);
@@ -703,9 +749,18 @@ _clock_html = f"""
 </body>
 </html>
 """
+    components.html(_clock_html, height=152, scrolling=False)
+
 
 with st.sidebar:
-    components.html(_clock_html, height=152, scrolling=False)
+    if os.environ.get("ST_DISABLE_BG_FETCH") == "1":
+        _render_refresh_clock()
+    else:
+        @st.fragment(run_every=15)
+        def _live_clock_fragment() -> None:
+            _render_refresh_clock()
+
+        _live_clock_fragment()
 
 
 # --- Page 1: Overview ---
