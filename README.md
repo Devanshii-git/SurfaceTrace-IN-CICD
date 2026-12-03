@@ -197,11 +197,13 @@ python -m streamlit run app.py
 │  • Interactive Altair Donut Chart: Active vs. Taken Down with counts & percentages     │
 │  • Stacked Bar Distribution: Operational Status across High, Medium, Low Bands         │
 │  • Threat Intel Feeds: 📥 Download Masked Leads (CSV) | 🛡️ Export STIX 2.1 (JSON)     │
+│  • Automated Passive Verification Button & Recent Live Clearnet Documents (24h Window) │
 ├────────────────────────────────────────────────────────────────────────────────────────┤
 │  PAGE 2: DISCOVERED LEADS CATALOG                                                      │
 │  • Multi-Parameter Filters: Score Band | Review Status | Operational Status (Active/Down)│
 │  • Substring Search: Filter by address fragment, reviewer, or investigative note       │
 │  • Safety Badges: 🟢 Active, 🔴 Taken Down, ⚖️ Seized with default masking (abcdefgh...)│
+│  • Human-in-the-Loop Ahmia Import: Paste browser results from ahmia.fi (24h TTL)       │
 │  • 1-Click Multi-Export: 📥 Export Masked CSV & 🛡️ Export STIX 2.1 JSON Feeds          │
 ├────────────────────────────────────────────────────────────────────────────────────────┤
 │  PAGE 3: LEAD DETAIL & HUMAN TRIAGE                                                    │
@@ -301,8 +303,8 @@ python cli.py evaluate
 streamlit run app.py
 ```
 *Open your browser at `http://localhost:8501` to explore (toggle `Data Scope` in the sidebar between **All (Baseline + Live)** and **Live Only (24h)**):*
-* **Page 1 (Overview):** Active vs. Taken Down Altair Donut & Stacked Distribution Charts, KPI cards, and CSV / STIX 2.1 data feed downloads.
-* **Page 2 (Leads):** Filterable catalog with search, priority badges, and multi-format exports.
+* **Page 1 (Overview):** Active vs. Taken Down Altair Donut & Stacked Distribution Charts, KPI cards, 1-click **`Run Passive Verification Now`**, **`Recent Live Clearnet Documents (24h Window)`** table, and CSV / STIX 2.1 data feed downloads.
+* **Page 2 (Leads):** Filterable catalog with search, priority badges, **`Human-in-the-Loop Ahmia / Analyst Lead Import (24h Live)`** expander, and multi-format exports.
 * **Page 3 (Lead Detail):** Context snippets, score formula breakdowns, and analyst review / operational status update controls.
 * **Page 4 (Threat Network Graph):** Draggable interactive canvas force-directed knowledge graph, zoom/pan, hover tooltips, and cross-source corroboration matrix.
 * **Page 5 (Volatility & Decay):** Active vs. Taken Down percentages, multi-day survival comparison (e.g., Day 0 → Day 5), and run-over-run link reachability audit.
