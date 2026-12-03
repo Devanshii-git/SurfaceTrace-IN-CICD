@@ -206,6 +206,16 @@ def verify_operational_status(
         if owns_conn:
             conn.close()
             log_run("verify", items=updated, error=error_msg, started_at=started_at, db_path=db_path)
+        else:
+            try:
+                now_utc = datetime.now(timezone.utc).isoformat()
+                with conn:
+                    conn.execute(
+                        "INSERT INTO runs (stage, started_at, finished_at, items, error) VALUES ('verify', ?, ?, ?, ?)",
+                        (started_at, now_utc, updated, error_msg),
+                    )
+            except Exception:
+                pass
 
     return {
         "checked": checked,

@@ -303,14 +303,60 @@ def test_purge_expired_live_data_preserves_demo_and_telemetry(tmp_path: Path):
     assert fresh_live_onion in remaining
     assert expired_live_onion not in remaining
 
+    # Finding 1: expired live .onion address must be completely gone from lead_status_history too
+    expired_hist_cnt = conn.execute(
+        "SELECT COUNT(*) FROM lead_status_history WHERE onion = ?",
+        (expired_live_onion,),
+    ).fetchone()[0]
+    assert expired_hist_cnt == 0
+
     # Anonymous telemetry retains pre-purge stats even though raw expired live lead is gone
     metrics_all = compute_volatility_metrics(conn, origin_filter=None)
     assert metrics_all["timeline"][-1]["total"] >= 2
     metrics_live = compute_volatility_metrics(conn, origin_filter="live")
     assert metrics_live["current_summary"]["total"] == 1
+    # Finding 5: Live-scoped timeline retains both live leads from run 10 via volatility_telemetry
+    assert metrics_live["timeline"][-1]["total"] == 2
     assert metrics_live["ttl_stats"]["live_leads_active"] == 1
     assert metrics_live["ttl_stats"]["purged_leads_total"] == 1
     assert metrics_live["ttl_stats"]["purged_docs_total"] == 1
+    conn.close()
+
+
+def test_purge_snapshots_unsnapshotted_live_lead_even_with_existing_telemetry(tmp_path: Path):
+    db_file = tmp_path / "purge_unsnapshotted.db"
+    onions = _seed_sample_leads(db_file, [("high", 85, "active")])
+
+    # Populate initial telemetry with baseline lead (so volatility_telemetry is NOT empty)
+    record_status_snapshot(db_path=db_file, recorded_at="2026-12-01T00:00:00+00:00", run_id=1)
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    expired_ts = (now - timedelta(hours=LIVE_DATA_TTL_HOURS + 4)).isoformat()
+    unsnapshotted_live_onion = make_valid_v3()
+
+    conn = get_conn(db_file)
+    with conn:
+        conn.execute("UPDATE leads SET origin = 'demo' WHERE onion = ?", (onions[0],))
+        conn.execute(
+            """
+            INSERT INTO leads (onion, score, band, operational_status, doc_count, source_count, review_status, origin, discovered_at)
+            VALUES (?, 90, 'high', 'seized', 1, 1, 'new', 'live', ?)
+            """,
+            (unsnapshotted_live_onion, expired_ts),
+        )
+
+    # Call purge WITHOUT calling record_status_snapshot() first
+    res = purge_expired_live_data(conn=conn, ttl_hours=LIVE_DATA_TTL_HOURS)
+    assert res["purged_leads"] == 1
+    assert conn.execute("SELECT COUNT(*) FROM leads WHERE onion = ?", (unsnapshotted_live_onion,)).fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM lead_status_history WHERE onion = ?", (unsnapshotted_live_onion,)).fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM leads WHERE onion = ?", (onions[0],)).fetchone()[0] == 1
+
+    metrics_live = compute_volatility_metrics(conn, origin_filter="live")
+    assert metrics_live["current_summary"]["total"] == 0
+    assert len(metrics_live["timeline"]) >= 1
+    assert metrics_live["timeline"][-1]["total"] == 1
+    assert metrics_live["timeline"][-1]["seized"] == 1
     conn.close()
 
 

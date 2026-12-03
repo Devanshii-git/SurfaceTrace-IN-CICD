@@ -1179,7 +1179,16 @@ elif page == "2. Leads":
                     with conn:
                         for addr in unique_imported:
                             conn.execute(
-                                "UPDATE leads SET operational_status = ?, updated_at = ? WHERE onion = ?",
+                                """
+                                UPDATE leads
+                                SET operational_status = ?,
+                                    updated_at = ?,
+                                    note = CASE
+                                        WHEN COALESCE(note, '') LIKE '%[manual-status]%' THEN note
+                                        ELSE TRIM(COALESCE(note, '') || ' [manual-status]')
+                                    END
+                                WHERE onion = ?
+                                """,
                                 (imp_status_mode, now_imp, addr),
                             )
                 record_status_snapshot(conn=conn, recorded_at=now_imp)
@@ -1624,9 +1633,57 @@ elif page == "5. Volatility & Decay":
         f"have been safely auto-purged while preserving anonymous aggregate statistics in the charts below."
     )
 
+    def _build_timeline_chart(tl_rows: list[dict]) -> alt.Chart:
+        melted = []
+        for t in tl_rows:
+            melted.append({"Day": t["day_label"], "DayOrder": t["run_id"], "Status": "Active %", "Percentage": t["active_pct"], "Count": t["active"]})
+            melted.append({"Day": t["day_label"], "DayOrder": t["run_id"], "Status": "Taken Down %", "Percentage": t["taken_down_pct"], "Count": t["taken_down"]})
+            melted.append({"Day": t["day_label"], "DayOrder": t["run_id"], "Status": "Seized %", "Percentage": t["seized_pct"], "Count": t["seized"]})
+        df_melt = pd.DataFrame(melted)
+        return (
+            alt.Chart(df_melt)
+            .mark_line(point=True, strokeWidth=3)
+            .encode(
+                x=alt.X("Day:N", sort=alt.SortField(field="DayOrder", order="ascending"), title="Monitoring Timeline"),
+                y=alt.Y("Percentage:Q", scale=alt.Scale(domain=[0, 100]), title="Share of Links (%)"),
+                color=alt.Color(
+                    "Status:N",
+                    scale=alt.Scale(
+                        domain=["Active %", "Taken Down %", "Seized %"],
+                        range=["#10B981", "#EF4444", "#F59E0B"],
+                    ),
+                    legend=alt.Legend(title="Status", orient="bottom"),
+                ),
+                tooltip=["Day", "Status", "Percentage", "Count"],
+            )
+            .properties(height=340)
+        )
+
+    def _build_timeline_table(tl_rows: list[dict]) -> pd.DataFrame:
+        return pd.DataFrame([
+            {
+                "Run #": t["run_id"],
+                "Timeline": t["day_label"],
+                "Timestamp": t["date_str"],
+                "Total Links": t["total"],
+                "Active (#)": t["active"],
+                "Active (%)": f"{t['active_pct']:.1f}%",
+                "Taken Down (#)": t["taken_down"],
+                "Taken Down (%)": f"{t['taken_down_pct']:.1f}%",
+                "Seized (#)": t["seized"],
+                "Seized (%)": f"{t['seized_pct']:.1f}%",
+            }
+            for t in tl_rows
+        ])
+
     if summary["total"] == 0:
         if origin_filter == "live":
-            st.warning("No live `.onion` leads have been extracted within the last 24 hours yet. Switch Data Scope to `All (Baseline + Live)` or wait for the next 30-minute cycle.")
+            st.warning("No live `.onion` leads are active in the current 24h window. Switch Data Scope to `All (Baseline + Live)` or wait for the next 30-minute cycle.")
+            if timeline:
+                st.subheader("📈 Historical Live Telemetry (Purged Leads Retained Anonymously)")
+                st.altair_chart(style_chart(_build_timeline_chart(timeline)), use_container_width=True)
+                st.markdown("##### 🗂️ Run-by-Run Anonymous Live Figures")
+                st.dataframe(_build_timeline_table(timeline), use_container_width=True)
         else:
             st.info("No leads discovered yet. Run the pipeline or seed demo data to track infrastructure volatility.")
     else:
@@ -1766,32 +1823,7 @@ elif page == "5. Volatility & Decay":
             chart_col1, chart_col2 = st.columns([3, 2])
             with chart_col1:
                 st.markdown("##### 📈 Active vs. Taken Down Percentage Over Time")
-                melted_rows = []
-                for t in timeline:
-                    melted_rows.append({"Day": t["day_label"], "DayOrder": t["run_id"], "Status": "Active %", "Percentage": t["active_pct"], "Count": t["active"]})
-                    melted_rows.append({"Day": t["day_label"], "DayOrder": t["run_id"], "Status": "Taken Down %", "Percentage": t["taken_down_pct"], "Count": t["taken_down"]})
-                    melted_rows.append({"Day": t["day_label"], "DayOrder": t["run_id"], "Status": "Seized %", "Percentage": t["seized_pct"], "Count": t["seized"]})
-
-                df_timeline_melt = pd.DataFrame(melted_rows)
-                survival_chart = (
-                    alt.Chart(df_timeline_melt)
-                    .mark_line(point=True, strokeWidth=3)
-                    .encode(
-                        x=alt.X("Day:N", sort=alt.SortField(field="DayOrder", order="ascending"), title="Monitoring Timeline"),
-                        y=alt.Y("Percentage:Q", scale=alt.Scale(domain=[0, 100]), title="Share of Links (%)"),
-                        color=alt.Color(
-                            "Status:N",
-                            scale=alt.Scale(
-                                domain=["Active %", "Taken Down %", "Seized %"],
-                                range=["#10B981", "#EF4444", "#F59E0B"],
-                            ),
-                            legend=alt.Legend(title="Status", orient="bottom"),
-                        ),
-                        tooltip=["Day", "Status", "Percentage", "Count"],
-                    )
-                    .properties(height=340)
-                )
-                st.altair_chart(style_chart(survival_chart), use_container_width=True)
+                st.altair_chart(style_chart(_build_timeline_chart(timeline)), use_container_width=True)
 
             with chart_col2:
                 st.markdown("##### 📊 Survival vs. Decay by Priority Band")
@@ -1823,21 +1855,6 @@ elif page == "5. Volatility & Decay":
 
             # Full Day-by-Day Snapshot Table
             st.markdown("##### 🗂️ Day-by-Day Infrastructure Reachability Figures")
-            df_days = pd.DataFrame([
-                {
-                    "Run #": t["run_id"],
-                    "Timeline": t["day_label"],
-                    "Timestamp": t["date_str"],
-                    "Total Links": t["total"],
-                    "Active (#)": t["active"],
-                    "Active (%)": f"{t['active_pct']:.1f}%",
-                    "Taken Down (#)": t["taken_down"],
-                    "Taken Down (%)": f"{t['taken_down_pct']:.1f}%",
-                    "Seized (#)": t["seized"],
-                    "Seized (%)": f"{t['seized_pct']:.1f}%",
-                }
-                for t in timeline
-            ])
-            st.dataframe(df_days, use_container_width=True)
+            st.dataframe(_build_timeline_table(timeline), use_container_width=True)
 
 conn.close()

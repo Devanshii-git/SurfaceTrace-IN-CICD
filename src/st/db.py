@@ -119,7 +119,11 @@ def init_db(db_path: Path | str | None = None) -> None:
               medium_active INTEGER NOT NULL DEFAULT 0,
               low_total INTEGER NOT NULL DEFAULT 0,
               low_active INTEGER NOT NULL DEFAULT 0,
-              purged_live_count INTEGER NOT NULL DEFAULT 0
+              purged_live_count INTEGER NOT NULL DEFAULT 0,
+              live_total INTEGER NOT NULL DEFAULT 0,
+              live_active INTEGER NOT NULL DEFAULT 0,
+              live_taken_down INTEGER NOT NULL DEFAULT 0,
+              live_seized INTEGER NOT NULL DEFAULT 0
             );
 
             CREATE INDEX IF NOT EXISTS idx_documents_status ON documents(status);
@@ -193,6 +197,18 @@ def init_db(db_path: Path | str | None = None) -> None:
                     "UPDATE documents SET discovered_at = COALESCE(fetched_at, ?) WHERE discovered_at IS NULL",
                     (datetime.now(timezone.utc).isoformat(),),
                 )
+
+            cur.execute("PRAGMA table_info(volatility_telemetry)")
+            tel_cols = [r[1] for r in cur.fetchall()]
+            if tel_cols:
+                if "live_total" not in tel_cols:
+                    conn.execute("ALTER TABLE volatility_telemetry ADD COLUMN live_total INTEGER NOT NULL DEFAULT 0")
+                if "live_active" not in tel_cols:
+                    conn.execute("ALTER TABLE volatility_telemetry ADD COLUMN live_active INTEGER NOT NULL DEFAULT 0")
+                if "live_taken_down" not in tel_cols:
+                    conn.execute("ALTER TABLE volatility_telemetry ADD COLUMN live_taken_down INTEGER NOT NULL DEFAULT 0")
+                if "live_seized" not in tel_cols:
+                    conn.execute("ALTER TABLE volatility_telemetry ADD COLUMN live_seized INTEGER NOT NULL DEFAULT 0")
         except Exception:
             pass
     conn.close()

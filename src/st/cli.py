@@ -5,6 +5,7 @@ Provides the Typer CLI commands: collect, fetch, extract, score, run-all, export
 """
 from __future__ import annotations
 
+import os
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -92,7 +93,18 @@ def collect(
         for src_name, search_fn in active_collectors.items():
             if src_name == "seed":
                 continue
-            for query in queries[:10]:  # Cap per run to manage quotas and speed
+            has_creds = (
+                (src_name == "github" and bool(os.environ.get("GITHUB_TOKEN")))
+                or (
+                    src_name == "web_search"
+                    and (
+                        (bool(os.environ.get("SEARCH_API_KEY")) and bool(os.environ.get("SEARCH_ENGINE_ID")))
+                        or bool(os.environ.get("SEARXNG_BASE_URL"))
+                    )
+                )
+            )
+            run_queries = queries if has_creds else queries[:10]
+            for query in run_queries:
                 try:
                     hits = search_fn(query, max_results=10)
                     total_inserted += save_hits(hits)

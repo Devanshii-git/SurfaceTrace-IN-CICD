@@ -45,10 +45,26 @@ def _ensure_history_table(conn: sqlite3.Connection) -> None:
           medium_active INTEGER NOT NULL DEFAULT 0,
           low_total INTEGER NOT NULL DEFAULT 0,
           low_active INTEGER NOT NULL DEFAULT 0,
-          purged_live_count INTEGER NOT NULL DEFAULT 0
+          purged_live_count INTEGER NOT NULL DEFAULT 0,
+          live_total INTEGER NOT NULL DEFAULT 0,
+          live_active INTEGER NOT NULL DEFAULT 0,
+          live_taken_down INTEGER NOT NULL DEFAULT 0,
+          live_seized INTEGER NOT NULL DEFAULT 0
         );
         """
     )
+    try:
+        tel_cols = {r[1] for r in conn.execute("PRAGMA table_info(volatility_telemetry)").fetchall()}
+        if "live_total" not in tel_cols:
+            conn.execute("ALTER TABLE volatility_telemetry ADD COLUMN live_total INTEGER NOT NULL DEFAULT 0")
+        if "live_active" not in tel_cols:
+            conn.execute("ALTER TABLE volatility_telemetry ADD COLUMN live_active INTEGER NOT NULL DEFAULT 0")
+        if "live_taken_down" not in tel_cols:
+            conn.execute("ALTER TABLE volatility_telemetry ADD COLUMN live_taken_down INTEGER NOT NULL DEFAULT 0")
+        if "live_seized" not in tel_cols:
+            conn.execute("ALTER TABLE volatility_telemetry ADD COLUMN live_seized INTEGER NOT NULL DEFAULT 0")
+    except Exception:
+        pass
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS app_meta (
@@ -82,7 +98,11 @@ def _sync_telemetry_for_run(
             SUM(CASE WHEN COALESCE(l.band, 'low') = 'medium' THEN 1 ELSE 0 END) AS m_tot,
             SUM(CASE WHEN COALESCE(l.band, 'low') = 'medium' AND h.operational_status = 'active' THEN 1 ELSE 0 END) AS m_act,
             SUM(CASE WHEN COALESCE(l.band, 'low') = 'low' THEN 1 ELSE 0 END) AS l_tot,
-            SUM(CASE WHEN COALESCE(l.band, 'low') = 'low' AND h.operational_status = 'active' THEN 1 ELSE 0 END) AS l_act
+            SUM(CASE WHEN COALESCE(l.band, 'low') = 'low' AND h.operational_status = 'active' THEN 1 ELSE 0 END) AS l_act,
+            SUM(CASE WHEN l.origin = 'live' THEN 1 ELSE 0 END) AS live_tot,
+            SUM(CASE WHEN l.origin = 'live' AND h.operational_status = 'active' THEN 1 ELSE 0 END) AS live_act,
+            SUM(CASE WHEN l.origin = 'live' AND h.operational_status = 'taken_down' THEN 1 ELSE 0 END) AS live_td,
+            SUM(CASE WHEN l.origin = 'live' AND h.operational_status = 'seized' THEN 1 ELSE 0 END) AS live_sz
         FROM lead_status_history h
         LEFT JOIN leads l ON h.onion = l.onion
         WHERE h.run_id = ?
@@ -99,9 +119,9 @@ def _sync_telemetry_for_run(
             INSERT OR REPLACE INTO volatility_telemetry (
                 run_id, recorded_at, total_leads, active_count, taken_down_count, seized_count,
                 high_total, high_active, medium_total, medium_active, low_total, low_active,
-                purged_live_count
+                purged_live_count, live_total, live_active, live_taken_down, live_seized
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 run_id,
@@ -117,6 +137,10 @@ def _sync_telemetry_for_run(
                 r["l_tot"] or 0,
                 r["l_act"] or 0,
                 purged_live_count,
+                r["live_tot"] or 0,
+                r["live_act"] or 0,
+                r["live_td"] or 0,
+                r["live_sz"] or 0,
             ),
         )
 
@@ -301,7 +325,21 @@ def purge_expired_live_data(
 
         if expired_leads_cnt > 0:
             cur.execute("SELECT COUNT(*) FROM volatility_telemetry")
-            if cur.fetchone()[0] == 0:
+            tel_empty = cur.fetchone()[0] == 0
+            cur.execute(
+                """
+                SELECT COUNT(*)
+                FROM leads l
+                WHERE l.origin = 'live'
+                  AND COALESCE(l.discovered_at, l.updated_at) < ?
+                  AND NOT EXISTS (
+                      SELECT 1 FROM lead_status_history h WHERE h.onion = l.onion
+                  )
+                """,
+                (cutoff_iso,),
+            )
+            unsnapshotted_cnt = int(cur.fetchone()[0])
+            if tel_empty or unsnapshotted_cnt > 0:
                 record_status_snapshot(conn=conn)
 
         purged_leads = 0
@@ -309,6 +347,16 @@ def purge_expired_live_data(
 
         with conn:
             if expired_leads_cnt > 0:
+                conn.execute(
+                    """
+                    DELETE FROM lead_status_history
+                    WHERE onion IN (
+                        SELECT onion FROM leads
+                        WHERE origin = 'live' AND COALESCE(discovered_at, updated_at) < ?
+                    )
+                    """,
+                    (cutoff_iso,),
+                )
                 del_leads = conn.execute(
                     "DELETE FROM leads WHERE origin = 'live' AND COALESCE(discovered_at, updated_at) < ?",
                     (cutoff_iso,),
@@ -424,6 +472,35 @@ def compute_volatility_metrics(
             FROM lead_status_history
             GROUP BY run_id
             ORDER BY run_id ASC
+            """
+        )
+        hist_rows = [r for r in cur.fetchall() if r["run_id"] not in seen_runs]
+        combined_runs = sorted([dict(r) for r in tel_rows] + [dict(r) for r in hist_rows], key=lambda x: x["run_id"])
+    elif origin_filter == "live":
+        cur.execute(
+            """
+            SELECT run_id, recorded_at, live_total AS total,
+                   live_active AS active, live_taken_down AS taken_down, live_seized AS seized
+            FROM volatility_telemetry
+            WHERE live_total > 0
+            ORDER BY run_id ASC
+            """
+        )
+        tel_rows = cur.fetchall()
+        seen_runs = {r["run_id"] for r in tel_rows}
+
+        cur.execute(
+            """
+            SELECT h.run_id, MIN(h.recorded_at) AS recorded_at,
+                   COUNT(*) AS total,
+                   SUM(CASE WHEN h.operational_status = 'active' THEN 1 ELSE 0 END) AS active,
+                   SUM(CASE WHEN h.operational_status = 'taken_down' THEN 1 ELSE 0 END) AS taken_down,
+                   SUM(CASE WHEN h.operational_status = 'seized' THEN 1 ELSE 0 END) AS seized
+            FROM lead_status_history h
+            JOIN leads l ON h.onion = l.onion
+            WHERE l.origin = 'live'
+            GROUP BY h.run_id
+            ORDER BY h.run_id ASC
             """
         )
         hist_rows = [r for r in cur.fetchall() if r["run_id"] not in seen_runs]
