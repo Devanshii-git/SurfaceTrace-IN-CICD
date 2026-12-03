@@ -55,7 +55,9 @@ def init_db(db_path: Path | str | None = None) -> None:
               text TEXT,                    -- cleaned page text, max 20000 chars
               status TEXT NOT NULL DEFAULT 'new',  -- new | fetched | done | failed | blocked
               error TEXT,
-              fetched_at TEXT               -- UTC ISO
+              fetched_at TEXT,              -- UTC ISO
+              origin TEXT NOT NULL DEFAULT 'live', -- 'demo' | 'live'
+              discovered_at TEXT            -- UTC ISO (used for 24h live TTL)
             );
 
             CREATE TABLE IF NOT EXISTS onion_mentions (
@@ -76,7 +78,9 @@ def init_db(db_path: Path | str | None = None) -> None:
               reviewer TEXT,
               note TEXT,
               updated_at TEXT,
-              operational_status TEXT NOT NULL DEFAULT 'active' -- active | taken_down | seized
+              operational_status TEXT NOT NULL DEFAULT 'active', -- active | taken_down | seized
+              origin TEXT NOT NULL DEFAULT 'live', -- 'demo' | 'live'
+              discovered_at TEXT            -- UTC ISO (used for 24h live TTL)
             );
 
             CREATE TABLE IF NOT EXISTS runs (
@@ -101,6 +105,23 @@ def init_db(db_path: Path | str | None = None) -> None:
               value TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS volatility_telemetry (
+              id INTEGER PRIMARY KEY,
+              run_id INTEGER UNIQUE NOT NULL,
+              recorded_at TEXT NOT NULL,
+              total_leads INTEGER NOT NULL DEFAULT 0,
+              active_count INTEGER NOT NULL DEFAULT 0,
+              taken_down_count INTEGER NOT NULL DEFAULT 0,
+              seized_count INTEGER NOT NULL DEFAULT 0,
+              high_total INTEGER NOT NULL DEFAULT 0,
+              high_active INTEGER NOT NULL DEFAULT 0,
+              medium_total INTEGER NOT NULL DEFAULT 0,
+              medium_active INTEGER NOT NULL DEFAULT 0,
+              low_total INTEGER NOT NULL DEFAULT 0,
+              low_active INTEGER NOT NULL DEFAULT 0,
+              purged_live_count INTEGER NOT NULL DEFAULT 0
+            );
+
             CREATE INDEX IF NOT EXISTS idx_documents_status ON documents(status);
             CREATE INDEX IF NOT EXISTS idx_mentions_onion ON onion_mentions(onion);
             CREATE INDEX IF NOT EXISTS idx_leads_score ON leads(score DESC);
@@ -112,10 +133,65 @@ def init_db(db_path: Path | str | None = None) -> None:
         try:
             cur = conn.cursor()
             cur.execute("PRAGMA table_info(leads)")
-            cols = [r[1] for r in cur.fetchall()]
-            if cols and "operational_status" not in cols:
+            lead_cols = [r[1] for r in cur.fetchall()]
+            if lead_cols and "operational_status" not in lead_cols:
                 conn.execute(
                     "ALTER TABLE leads ADD COLUMN operational_status TEXT NOT NULL DEFAULT 'active'"
+                )
+            if lead_cols and "origin" not in lead_cols:
+                conn.execute(
+                    "ALTER TABLE leads ADD COLUMN origin TEXT NOT NULL DEFAULT 'live'"
+                )
+                # Classify existing synthetic benchmark leads cleanly as 'demo'
+                conn.execute(
+                    """
+                    UPDATE leads
+                    SET origin = 'demo'
+                    WHERE note LIKE 'Verified terrorism nexus in India%'
+                       OR note LIKE 'Extremist radicalization context%'
+                       OR note LIKE 'Generic forum with weak relevance%'
+                       OR note LIKE 'Irrelevant surface chatter%'
+                       OR note LIKE 'Rule 4 Protocol: Context indicated%'
+                       OR onion IN (
+                           SELECT DISTINCT om.onion
+                           FROM onion_mentions om
+                           JOIN documents d ON om.doc_id = d.id
+                           WHERE d.url LIKE '%?ref=doc_%'
+                              OR d.url LIKE 'https://security-intel-portal.net/%'
+                              OR d.url LIKE 'https://github.com/threat-research-group/%'
+                              OR d.url LIKE 'https://cyber-bulletin-india.org/%'
+                       )
+                    """
+                )
+            if lead_cols and "discovered_at" not in lead_cols:
+                conn.execute("ALTER TABLE leads ADD COLUMN discovered_at TEXT")
+                conn.execute(
+                    "UPDATE leads SET discovered_at = COALESCE(updated_at, ?) WHERE discovered_at IS NULL",
+                    (datetime.now(timezone.utc).isoformat(),),
+                )
+
+            cur.execute("PRAGMA table_info(documents)")
+            doc_cols = [r[1] for r in cur.fetchall()]
+            if doc_cols and "origin" not in doc_cols:
+                conn.execute(
+                    "ALTER TABLE documents ADD COLUMN origin TEXT NOT NULL DEFAULT 'live'"
+                )
+                conn.execute(
+                    """
+                    UPDATE documents
+                    SET origin = 'demo'
+                    WHERE url LIKE '%?ref=doc_%'
+                       OR url LIKE 'https://security-intel-portal.net/%'
+                       OR url LIKE 'https://ahmia.fi/search/?q=india+extremism&p=%'
+                       OR url LIKE 'https://github.com/threat-research-group/%'
+                       OR url LIKE 'https://cyber-bulletin-india.org/%'
+                    """
+                )
+            if doc_cols and "discovered_at" not in doc_cols:
+                conn.execute("ALTER TABLE documents ADD COLUMN discovered_at TEXT")
+                conn.execute(
+                    "UPDATE documents SET discovered_at = COALESCE(fetched_at, ?) WHERE discovered_at IS NULL",
+                    (datetime.now(timezone.utc).isoformat(),),
                 )
         except Exception:
             pass
@@ -131,20 +207,23 @@ def save_hits(hits: list[dict], db_path: Path | str | None = None) -> int:
     if not hits:
         return 0
 
+    now_utc = datetime.now(timezone.utc).isoformat()
     conn = get_conn(db_path)
     inserted = 0
     with conn:
         for hit in hits:
             cur = conn.execute(
                 """
-                INSERT OR IGNORE INTO documents (url, title, source, query, status)
-                VALUES (?, ?, ?, ?, 'new')
+                INSERT OR IGNORE INTO documents (url, title, source, query, status, origin, discovered_at)
+                VALUES (?, ?, ?, ?, 'new', ?, ?)
                 """,
                 (
                     hit.get("url"),
                     hit.get("title"),
                     hit.get("source", "unknown"),
                     hit.get("query"),
+                    hit.get("origin", "live"),
+                    now_utc,
                 ),
             )
             if cur.rowcount > 0:

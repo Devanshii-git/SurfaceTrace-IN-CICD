@@ -30,6 +30,7 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 import streamlit.components.v1 as components  # noqa: E402
 
+from st.db import init_db  # noqa: E402
 from st.graph import build_graph_data, render_interactive_network_html  # noqa: E402
 from st.scheduler import (  # noqa: E402
     AUTO_FETCH_INTERVAL_SECONDS,
@@ -132,6 +133,7 @@ _LIGHT_VARS = """
     --st-code-text: #1E293B;
     --st-alert-bg: #EFF6FF;
     --st-alert-border: #BFDBFE;
+    --st-delta-bg: #F1F5F9;
     --st-shadow: rgba(15, 23, 42, 0.04);
 """
 
@@ -153,6 +155,7 @@ _DARK_VARS = """
     --st-code-text: #7DD3FC;
     --st-alert-bg: #1E293B;
     --st-alert-border: #38BDF8;
+    --st-delta-bg: rgba(15, 23, 42, 0.72);
     --st-shadow: rgba(0, 0, 0, 0.35);
 """
 
@@ -305,6 +308,13 @@ st.markdown(
         font-size: 1.45rem !important;
         white-space: normal !important;
         overflow: visible !important;
+    }}
+    [data-testid="stMetricDelta"] {{
+        background-color: var(--st-delta-bg) !important;
+        border: 1px solid var(--st-border) !important;
+        border-radius: 6px !important;
+        padding: 2px 6px !important;
+        width: fit-content !important;
     }}
     .stButton > button, .stDownloadButton > button {{
         background-color: var(--st-btn-bg) !important;
@@ -515,11 +525,42 @@ page = st.sidebar.radio(
     ["1. Overview", "2. Leads", "3. Lead Detail", "4. Threat Network Graph", "5. Volatility & Decay"],
 )
 
+data_scope = st.sidebar.radio(
+    "📡 Data Scope",
+    ["All (Baseline + Live)", "Live Only (24h)"],
+    index=0,
+    help="View full benchmark + live <24h data, or filter strictly to newly fetched live data (24h TTL).",
+)
+origin_filter = "live" if data_scope == "Live Only (24h)" else None
+
 st.sidebar.markdown("---")
 st.sidebar.info(
     "⚠️ **Hard Rule:** This pipeline operates exclusively on surface-web data. "
     "Never connect to or visit any `.onion` service."
 )
+
+
+@st.cache_resource
+def _ensure_db_ready() -> bool:
+    """Initialize schema/migrations and auto-seed baseline on fresh deployments."""
+    db_path = get_db_path()
+    init_db(db_path)
+    if os.environ.get("ST_SKIP_AUTO_SEED") != "1":
+        check_conn = get_connection()
+        try:
+            cur = check_conn.cursor()
+            cur.execute("SELECT COUNT(*) FROM leads")
+            if int(cur.fetchone()[0]) == 0:
+                from st.demo_seed import generate_demo_database
+
+                generate_demo_database(db_path)
+        finally:
+            check_conn.close()
+    return True
+
+
+_db_ready = _ensure_db_ready()
+
 
 @st.cache_resource
 def _ensure_auto_fetch_daemon() -> bool:
@@ -751,21 +792,30 @@ if page == "1. Overview":
     st.header("📊 Pipeline & Infrastructure Overview")
 
     cur = conn.cursor()
-    cur.execute("SELECT COUNT(*) FROM documents")
+    cur.execute("SELECT COUNT(*) FROM documents WHERE (? IS NULL OR origin = ?)", (origin_filter, origin_filter))
     total_docs = cur.fetchone()[0]
 
-    cur.execute("SELECT COUNT(*) FROM onion_mentions")
+    cur.execute(
+        "SELECT COUNT(*) FROM onion_mentions om JOIN documents d ON om.doc_id = d.id WHERE (? IS NULL OR d.origin = ?)",
+        (origin_filter, origin_filter),
+    )
     total_mentions = cur.fetchone()[0]
 
-    cur.execute("SELECT COUNT(*) FROM leads")
+    cur.execute("SELECT COUNT(*) FROM leads WHERE (? IS NULL OR origin = ?)", (origin_filter, origin_filter))
     total_leads = cur.fetchone()[0]
 
-    cur.execute("SELECT COUNT(*) FROM leads WHERE review_status IN ('relevant', 'irrelevant', 'escalate')")
+    cur.execute(
+        "SELECT COUNT(*) FROM leads WHERE review_status IN ('relevant', 'irrelevant', 'escalate') AND (? IS NULL OR origin = ?)",
+        (origin_filter, origin_filter),
+    )
     reviewed_leads = cur.fetchone()[0]
 
     # Operational status counts
     try:
-        cur.execute("SELECT operational_status, COUNT(*) as cnt FROM leads GROUP BY operational_status")
+        cur.execute(
+            "SELECT operational_status, COUNT(*) as cnt FROM leads WHERE (? IS NULL OR origin = ?) GROUP BY operational_status",
+            (origin_filter, origin_filter),
+        )
         op_counts = {r["operational_status"]: r["cnt"] for r in cur.fetchall()}
     except Exception:
         op_counts = {}
@@ -838,11 +888,15 @@ if page == "1. Overview":
     with g_col2:
         st.markdown("##### 📊 Operational Status by Priority Band")
         try:
-            cur.execute("""
+            cur.execute(
+                """
                 SELECT band, operational_status, COUNT(*) as cnt
                 FROM leads
+                WHERE (? IS NULL OR origin = ?)
                 GROUP BY band, operational_status
-            """)
+                """,
+                (origin_filter, origin_filter),
+            )
             raw_band_op = cur.fetchall()
             band_op_data = []
             for r in raw_band_op:
@@ -886,7 +940,10 @@ if page == "1. Overview":
 
     with col1:
         st.subheader("Leads by Score Band")
-        cur.execute("SELECT band, COUNT(*) as cnt FROM leads GROUP BY band ORDER BY cnt DESC")
+        cur.execute(
+            "SELECT band, COUNT(*) as cnt FROM leads WHERE (? IS NULL OR origin = ?) GROUP BY band ORDER BY cnt DESC",
+            (origin_filter, origin_filter),
+        )
         band_data = cur.fetchall()
         if band_data:
             df_band = pd.DataFrame(band_data, columns=["Band", "Count"])
@@ -907,7 +964,10 @@ if page == "1. Overview":
 
     with col2:
         st.subheader("Documents by OSINT Pillar")
-        cur.execute("SELECT source, COUNT(*) as cnt FROM documents GROUP BY source ORDER BY cnt DESC")
+        cur.execute(
+            "SELECT source, COUNT(*) as cnt FROM documents WHERE (? IS NULL OR origin = ?) GROUP BY source ORDER BY cnt DESC",
+            (origin_filter, origin_filter),
+        )
         source_data = cur.fetchall()
         if source_data:
             df_src = pd.DataFrame(source_data, columns=["Source", "Count"])
@@ -936,8 +996,11 @@ if page == "1. Overview":
             """
             SELECT onion, score, band, operational_status, doc_count, source_count,
                    review_status, reviewer, note, updated_at
-            FROM leads ORDER BY score DESC
-            """
+            FROM leads
+            WHERE (? IS NULL OR origin = ?)
+            ORDER BY score DESC
+            """,
+            (origin_filter, origin_filter),
         )
         all_leads_raw = cur.fetchall()
         df_all = pd.DataFrame([dict(r) for r in all_leads_raw])
@@ -951,8 +1014,10 @@ if page == "1. Overview":
                 mime="text/csv",
                 use_container_width=True,
             )
+        else:
+            st.info("No leads in current scope to export CSV.")
     with exp_c2:
-        stix_all = generate_stix_bundle(masked=not show_full_onion, min_band="all")
+        stix_all = generate_stix_bundle(masked=not show_full_onion, min_band="all", origin=origin_filter)
         st.download_button(
             "🛡️ Export STIX 2.1 Threat Intel (JSON)",
             data=json.dumps(stix_all, indent=2),
@@ -990,9 +1055,9 @@ elif page == "2. Leads":
         SELECT onion, score, band, operational_status, doc_count, source_count,
                review_status, reviewer, note, updated_at
         FROM leads
-        WHERE 1=1
+        WHERE (? IS NULL OR origin = ?)
     """
-    params = []
+    params: list[object] = [origin_filter, origin_filter]
 
     if band_filter != "All":
         query += " AND band = ?"
@@ -1056,7 +1121,7 @@ elif page == "2. Leads":
                 use_container_width=True,
             )
         with col_exp2:
-            stix_bundle = generate_stix_bundle(masked=not show_full_onion, min_band="all")
+            stix_bundle = generate_stix_bundle(masked=not show_full_onion, min_band="all", origin=origin_filter)
             st.download_button(
                 label="🛡️ Export STIX 2.1 Threat Intel (JSON)",
                 data=json.dumps(stix_bundle, indent=2),
@@ -1085,14 +1150,15 @@ elif page == "3. Lead Detail":
         key="lead_triage_filter",
     )
 
-    triage_query = "SELECT onion, score, band, operational_status, review_status FROM leads"
+    triage_query = "SELECT onion, score, band, operational_status, review_status FROM leads WHERE (? IS NULL OR origin = ?)"
+    triage_params: list[object] = [origin_filter, origin_filter]
     if filter_choice == "Unreviewed (new) Only":
-        triage_query += " WHERE review_status = 'new'"
+        triage_query += " AND review_status = 'new'"
     elif filter_choice == "High Band Only":
-        triage_query += " WHERE band = 'high'"
+        triage_query += " AND band = 'high'"
     triage_query += " ORDER BY score DESC"
 
-    cur.execute(triage_query)
+    cur.execute(triage_query, triage_params)
     eligible_leads = cur.fetchall()
 
     if not eligible_leads:
@@ -1115,7 +1181,7 @@ elif page == "3. Lead Detail":
         cur.execute(
             """
             SELECT onion, score, band, operational_status, doc_count, source_count,
-                   review_status, reviewer, note, updated_at
+                   review_status, reviewer, note, updated_at, origin, discovered_at
             FROM leads WHERE onion = ?
             """,
             (selected_onion,),
@@ -1128,6 +1194,8 @@ elif page == "3. Lead Detail":
         source_comp = min(25, max(0, (lead["source_count"] - 1) * 8))
 
         st.markdown(f"### Target: `{format_address(selected_onion, show_full_onion)}`")
+        origin_badge = "🛰️ **Live Discovery (24h Ephemeral TTL)**" if lead["origin"] == "live" else "🧪 **Synthetic Benchmark Baseline**"
+        st.caption(f"Origin: {origin_badge}")
 
         col_a, col_b, col_c, col_d, col_e = st.columns(5)
         col_a.metric("Composite Score", f"{lead['score']} / 100")
@@ -1282,6 +1350,7 @@ elif page == "4. Threat Network Graph":
         min_sources=min_src,
         max_leads=max_nodes,
         show_full_onion=show_full_onion,
+        origin=origin_filter,
     )
 
     stats = graph_res["stats"]
@@ -1337,6 +1406,7 @@ elif page == "4. Threat Network Graph":
             stix_graph = generate_stix_bundle(
                 masked=not show_full_onion,
                 min_band=graph_bands[0] if len(graph_bands) == 1 else "all",
+                origin=origin_filter,
             )
             st.download_button(
                 "🛡️ Export Graphed Leads as STIX 2.1 (JSON)",
@@ -1380,14 +1450,25 @@ elif page == "5. Volatility & Decay":
     )
 
     ensure_history_populated(conn=conn)
-    vol = compute_volatility_metrics(conn)
+    vol = compute_volatility_metrics(conn, origin_filter=origin_filter)
     summary = vol["current_summary"]
     timeline = vol["timeline"]
     delta = vol["run_delta"]
     band_decay = vol["band_decay"]
+    ttl_stats = vol.get("ttl_stats", {})
+
+    st.info(
+        f"🔒 **24h Ephemeral Live Retention Active:** Currently holding **{ttl_stats.get('live_docs_active', 0)}** live doc(s) & "
+        f"**{ttl_stats.get('live_leads_active', 0)}** live lead(s) within the 24-hour window. "
+        f"**{ttl_stats.get('purged_docs_total', 0)}** expired live doc(s) & **{ttl_stats.get('purged_leads_total', 0)}** expired live lead(s) "
+        f"have been safely auto-purged while preserving anonymous aggregate statistics in the charts below."
+    )
 
     if summary["total"] == 0:
-        st.info("No leads discovered yet. Run the pipeline or seed demo data to track infrastructure volatility.")
+        if origin_filter == "live":
+            st.warning("No live `.onion` leads have been extracted within the last 24 hours yet. Switch Data Scope to `All (Baseline + Live)` or wait for the next 30-minute cycle.")
+        else:
+            st.info("No leads discovered yet. Run the pipeline or seed demo data to track infrastructure volatility.")
     else:
         # 1. Current Overall Active vs Taken Down Figures & Percentages
         v_c1, v_c2, v_c3, v_c4 = st.columns(4)

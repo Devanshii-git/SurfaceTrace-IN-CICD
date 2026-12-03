@@ -35,7 +35,7 @@ jobs:
       - name: Lint with ruff
         run: ruff check src/ tests/ app.py cli.py scripts/
 
-      - name: Run unit & integration test suite (40 tests)
+      - name: Run unit & integration test suite (43 tests)
         run: |
           PYTHONPATH=src:. pytest tests/ -v --tb=short
 

@@ -35,6 +35,7 @@ def build_graph_data(
     min_sources: int = 1,
     max_leads: int = 25,
     show_full_onion: bool = False,
+    origin: str | None = None,
 ) -> dict[str, Any]:
     """Extract node-link graph data and cross-corroboration matrix from SQLite.
 
@@ -51,6 +52,10 @@ def build_graph_data(
         f"FROM leads WHERE band IN ({placeholders}) AND source_count >= ?"  # nosec B608
     )
     params: list[Any] = list(band_filter) + [min_sources]
+
+    if origin in ("demo", "live"):
+        query += " AND origin = ?"
+        params.append(origin)
 
     if selected_op.lower() != "all":
         query += " AND operational_status = ?"

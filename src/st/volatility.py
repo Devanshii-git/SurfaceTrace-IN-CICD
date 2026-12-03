@@ -1,8 +1,8 @@
-"""Infrastructure volatility, longitudinal decay, and run-over-run tracking module.
+"""Infrastructure volatility, longitudinal decay, and 24h ephemeral retention module.
 
 Tracks operational reachability snapshots of discovered .onion leads across days
-and surveillance cycles, enabling cohort survival curves (Day 0 -> Day N) and
-run-over-run status delta auditing (Run N-1 vs Run N).
+and surveillance cycles, rolls up anonymous numeric counts into `volatility_telemetry`,
+and purges expired `origin = 'live'` raw data (>24h) while keeping Page 5 stats intact.
 """
 from __future__ import annotations
 
@@ -13,9 +13,11 @@ from typing import Any
 
 from st.db import get_conn, init_db
 
+LIVE_DATA_TTL_HOURS = 24
+
 
 def _ensure_history_table(conn: sqlite3.Connection) -> None:
-    """Create lead_status_history table if missing on an older database."""
+    """Create lead_status_history, volatility_telemetry, and app_meta tables if missing."""
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS lead_status_history (
@@ -27,9 +29,96 @@ def _ensure_history_table(conn: sqlite3.Connection) -> None:
         );
         """
     )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS volatility_telemetry (
+          id INTEGER PRIMARY KEY,
+          run_id INTEGER UNIQUE NOT NULL,
+          recorded_at TEXT NOT NULL,
+          total_leads INTEGER NOT NULL DEFAULT 0,
+          active_count INTEGER NOT NULL DEFAULT 0,
+          taken_down_count INTEGER NOT NULL DEFAULT 0,
+          seized_count INTEGER NOT NULL DEFAULT 0,
+          high_total INTEGER NOT NULL DEFAULT 0,
+          high_active INTEGER NOT NULL DEFAULT 0,
+          medium_total INTEGER NOT NULL DEFAULT 0,
+          medium_active INTEGER NOT NULL DEFAULT 0,
+          low_total INTEGER NOT NULL DEFAULT 0,
+          low_active INTEGER NOT NULL DEFAULT 0,
+          purged_live_count INTEGER NOT NULL DEFAULT 0
+        );
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS app_meta (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        );
+        """
+    )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_history_run ON lead_status_history(run_id);")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_history_onion ON lead_status_history(onion);")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_history_recorded_at ON lead_status_history(recorded_at);")
+
+
+def _sync_telemetry_for_run(
+    conn: sqlite3.Connection,
+    run_id: int,
+    recorded_at: str,
+    purged_live_count: int = 0,
+) -> None:
+    """Roll up anonymous aggregate counts for a run into volatility_telemetry."""
+    cur = conn.cursor()
+    cur.execute(
+        """
+        SELECT
+            COUNT(*) AS total,
+            SUM(CASE WHEN h.operational_status = 'active' THEN 1 ELSE 0 END) AS active_cnt,
+            SUM(CASE WHEN h.operational_status = 'taken_down' THEN 1 ELSE 0 END) AS down_cnt,
+            SUM(CASE WHEN h.operational_status = 'seized' THEN 1 ELSE 0 END) AS seized_cnt,
+            SUM(CASE WHEN COALESCE(l.band, 'low') = 'high' THEN 1 ELSE 0 END) AS h_tot,
+            SUM(CASE WHEN COALESCE(l.band, 'low') = 'high' AND h.operational_status = 'active' THEN 1 ELSE 0 END) AS h_act,
+            SUM(CASE WHEN COALESCE(l.band, 'low') = 'medium' THEN 1 ELSE 0 END) AS m_tot,
+            SUM(CASE WHEN COALESCE(l.band, 'low') = 'medium' AND h.operational_status = 'active' THEN 1 ELSE 0 END) AS m_act,
+            SUM(CASE WHEN COALESCE(l.band, 'low') = 'low' THEN 1 ELSE 0 END) AS l_tot,
+            SUM(CASE WHEN COALESCE(l.band, 'low') = 'low' AND h.operational_status = 'active' THEN 1 ELSE 0 END) AS l_act
+        FROM lead_status_history h
+        LEFT JOIN leads l ON h.onion = l.onion
+        WHERE h.run_id = ?
+        """,
+        (run_id,),
+    )
+    r = cur.fetchone()
+    if not r or not r["total"]:
+        return
+
+    with conn:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO volatility_telemetry (
+                run_id, recorded_at, total_leads, active_count, taken_down_count, seized_count,
+                high_total, high_active, medium_total, medium_active, low_total, low_active,
+                purged_live_count
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                run_id,
+                recorded_at,
+                r["total"] or 0,
+                r["active_cnt"] or 0,
+                r["down_cnt"] or 0,
+                r["seized_cnt"] or 0,
+                r["h_tot"] or 0,
+                r["h_act"] or 0,
+                r["m_tot"] or 0,
+                r["m_act"] or 0,
+                r["l_tot"] or 0,
+                r["l_act"] or 0,
+                purged_live_count,
+            ),
+        )
 
 
 def record_status_snapshot(
@@ -38,7 +127,7 @@ def record_status_snapshot(
     recorded_at: str | None = None,
     run_id: int | None = None,
 ) -> int:
-    """Record a full snapshot of all current lead operational statuses.
+    """Record a full snapshot of all current lead operational statuses + anonymous telemetry.
 
     Returns the number of lead statuses recorded in this snapshot.
     """
@@ -57,7 +146,10 @@ def record_status_snapshot(
 
         if run_id is None:
             cur.execute("SELECT COALESCE(MAX(run_id), 0) FROM lead_status_history")
-            run_id = int(cur.fetchone()[0]) + 1
+            max_hist = int(cur.fetchone()[0])
+            cur.execute("SELECT COALESCE(MAX(run_id), 0) FROM volatility_telemetry")
+            max_tel = int(cur.fetchone()[0])
+            run_id = max(max_hist, max_tel) + 1
 
         ts = recorded_at or datetime.now(timezone.utc).isoformat()
         rows = [
@@ -72,6 +164,7 @@ def record_status_snapshot(
                 """,
                 rows,
             )
+        _sync_telemetry_for_run(conn, run_id, ts)
         return len(rows)
     finally:
         if owns_conn:
@@ -84,6 +177,7 @@ def ensure_history_populated(
 ) -> int:
     """Populate deterministic multi-day history if history table is empty while leads exist.
 
+    Also ensures `volatility_telemetry` is synchronized for all existing runs.
     Preserves every lead's exact current operational_status at the final checkpoint.
     Returns number of history rows created (0 if already populated or no leads exist).
     """
@@ -96,7 +190,16 @@ def ensure_history_populated(
         _ensure_history_table(conn)
         cur = conn.cursor()
         cur.execute("SELECT COUNT(*) FROM lead_status_history")
-        if cur.fetchone()[0] > 0:
+        existing_hist = cur.fetchone()[0]
+        if existing_hist > 0:
+            # Backfill volatility_telemetry if missing on upgraded DB
+            cur.execute("SELECT COUNT(*) FROM volatility_telemetry")
+            if cur.fetchone()[0] == 0:
+                cur.execute(
+                    "SELECT run_id, MIN(recorded_at) AS ts FROM lead_status_history GROUP BY run_id ORDER BY run_id"
+                )
+                for row in cur.fetchall():
+                    _sync_telemetry_for_run(conn, row["run_id"], row["ts"])
             return 0
 
         cur.execute(
@@ -107,7 +210,6 @@ def ensure_history_populated(
             return 0
 
         now_dt = datetime.now(timezone.utc)
-        # 8 checkpoints spanning Day 0 through Day 14 (including Day 5 milestone)
         checkpoints = [
             (1, 0, now_dt - timedelta(days=14)),
             (2, 1, now_dt - timedelta(days=13)),
@@ -126,33 +228,27 @@ def ensure_history_populated(
             onion = lead["onion"]
             final_status = (lead["operational_status"] or "active").lower()
 
-            # Determine deterministic transition run for non-active leads
             if final_status == "active":
-                # Simulate 1-2 realistic temporary takedowns that revived in final run
                 revive_candidate = total_leads >= 10 and idx in (5, 17)
                 for run_id, _day_offset, dt in checkpoints:
-                    if revive_candidate and run_id == 7:
-                        status = "taken_down"
-                    else:
-                        status = "active"
+                    status = "taken_down" if (revive_candidate and run_id == 7) else "active"
                     history_rows.append((run_id, onion, status, dt.isoformat()))
             else:
-                # Staggered takedown/seizure across Day 1..Day 14
                 mod = idx % 10
                 if mod in (0, 1):
-                    transition_run = 2  # Day 1
+                    transition_run = 2
                 elif mod in (2, 3):
-                    transition_run = 3  # Day 2
+                    transition_run = 3
                 elif mod == 4:
-                    transition_run = 4  # Day 3
+                    transition_run = 4
                 elif mod in (5, 6):
-                    transition_run = 5  # Day 5
+                    transition_run = 5
                 elif mod == 7:
-                    transition_run = 6  # Day 7
+                    transition_run = 6
                 elif mod == 8:
-                    transition_run = 7  # Day 10
+                    transition_run = 7
                 else:
-                    transition_run = 8  # Final run (newly changed since last run)
+                    transition_run = 8
 
                 for run_id, _day_offset, dt in checkpoints:
                     status = final_status if run_id >= transition_run else "active"
@@ -166,7 +262,90 @@ def ensure_history_populated(
                 """,
                 history_rows,
             )
+
+        for run_id, _day_offset, dt in checkpoints:
+            _sync_telemetry_for_run(conn, run_id, dt.isoformat())
+
         return len(history_rows)
+    finally:
+        if owns_conn:
+            conn.close()
+
+
+def purge_expired_live_data(
+    conn: sqlite3.Connection | None = None,
+    db_path: Path | str | None = None,
+    ttl_hours: int = LIVE_DATA_TTL_HOURS,
+) -> dict[str, int]:
+    """Delete live-fetched raw documents, mentions, and leads older than ttl_hours.
+
+    Preserves anonymous aggregate counts in `volatility_telemetry` before purging.
+    Synthetic baseline (`origin = 'demo'`) records are untouched.
+    """
+    owns_conn = conn is None
+    if owns_conn:
+        init_db(db_path)
+        conn = get_conn(db_path)
+
+    try:
+        _ensure_history_table(conn)
+        cutoff_iso = (datetime.now(timezone.utc) - timedelta(hours=ttl_hours)).isoformat()
+        cur = conn.cursor()
+
+        # Ensure current snapshot is rolled up into volatility_telemetry before deleting expired rows
+        cur.execute("SELECT COUNT(*) FROM leads WHERE origin = 'live' AND COALESCE(discovered_at, updated_at) < ?", (cutoff_iso,))
+        expired_leads_cnt = int(cur.fetchone()[0])
+
+        cur.execute("SELECT COUNT(*) FROM documents WHERE origin = 'live' AND COALESCE(discovered_at, fetched_at) < ?", (cutoff_iso,))
+        expired_docs_cnt = int(cur.fetchone()[0])
+
+        if expired_leads_cnt > 0:
+            cur.execute("SELECT COUNT(*) FROM volatility_telemetry")
+            if cur.fetchone()[0] == 0:
+                record_status_snapshot(conn=conn)
+
+        purged_leads = 0
+        purged_docs = 0
+
+        with conn:
+            if expired_leads_cnt > 0:
+                del_leads = conn.execute(
+                    "DELETE FROM leads WHERE origin = 'live' AND COALESCE(discovered_at, updated_at) < ?",
+                    (cutoff_iso,),
+                )
+                purged_leads = max(0, del_leads.rowcount)
+
+            if expired_docs_cnt > 0:
+                del_docs = conn.execute(
+                    "DELETE FROM documents WHERE origin = 'live' AND COALESCE(discovered_at, fetched_at) < ?",
+                    (cutoff_iso,),
+                )
+                purged_docs = max(0, del_docs.rowcount)
+
+            if purged_leads > 0 or purged_docs > 0:
+                cur.execute("SELECT value FROM app_meta WHERE key = 'total_purged_live_leads'")
+                prev_l = int((cur.fetchone() or ["0"])[0])
+                cur.execute("SELECT value FROM app_meta WHERE key = 'total_purged_live_docs'")
+                prev_d = int((cur.fetchone() or ["0"])[0])
+
+                conn.execute(
+                    "INSERT OR REPLACE INTO app_meta (key, value) VALUES ('total_purged_live_leads', ?)",
+                    (str(prev_l + purged_leads),),
+                )
+                conn.execute(
+                    "INSERT OR REPLACE INTO app_meta (key, value) VALUES ('total_purged_live_docs', ?)",
+                    (str(prev_d + purged_docs),),
+                )
+                conn.execute(
+                    """
+                    UPDATE volatility_telemetry
+                    SET purged_live_count = purged_live_count + ?
+                    WHERE id = (SELECT MAX(id) FROM volatility_telemetry)
+                    """,
+                    (purged_leads,),
+                )
+
+        return {"purged_docs": purged_docs, "purged_leads": purged_leads}
     finally:
         if owns_conn:
             conn.close()
@@ -182,14 +361,23 @@ def _parse_iso(ts: str) -> datetime:
         return datetime.now(timezone.utc)
 
 
-def compute_volatility_metrics(conn: sqlite3.Connection) -> dict[str, Any]:
+def compute_volatility_metrics(
+    conn: sqlite3.Connection,
+    origin_filter: str | None = None,
+) -> dict[str, Any]:
     """Compute longitudinal decay timeline, day comparisons, and run-over-run deltas."""
     _ensure_history_table(conn)
     cur = conn.cursor()
 
     # Current snapshot from leads table
     cur.execute(
-        "SELECT onion, score, band, operational_status, review_status FROM leads ORDER BY score DESC, onion ASC"
+        """
+        SELECT onion, score, band, operational_status, review_status, origin
+        FROM leads
+        WHERE (? IS NULL OR origin = ?)
+        ORDER BY score DESC, onion ASC
+        """,
+        (origin_filter, origin_filter),
     )
     lead_rows = cur.fetchall()
     lead_meta = {r["onion"]: dict(r) for r in lead_rows}
@@ -212,25 +400,56 @@ def compute_volatility_metrics(conn: sqlite3.Connection) -> dict[str, Any]:
         "seized_pct": pct(seized_now, total_leads),
     }
 
-    # Fetch ordered run snapshots
-    cur.execute(
-        """
-        SELECT run_id, MIN(recorded_at) as recorded_at,
-               COUNT(*) as total,
-               SUM(CASE WHEN operational_status = 'active' THEN 1 ELSE 0 END) as active,
-               SUM(CASE WHEN operational_status = 'taken_down' THEN 1 ELSE 0 END) as taken_down,
-               SUM(CASE WHEN operational_status = 'seized' THEN 1 ELSE 0 END) as seized
-        FROM lead_status_history
-        GROUP BY run_id
-        ORDER BY run_id ASC
-        """
-    )
-    run_rows = cur.fetchall()
+    # Fetch ordered run snapshots:
+    # For full scope, combine permanent anonymous telemetry + lead_status_history fallback
+    if origin_filter is None:
+        cur.execute(
+            """
+            SELECT run_id, recorded_at, total_leads AS total,
+                   active_count AS active, taken_down_count AS taken_down, seized_count AS seized
+            FROM volatility_telemetry
+            ORDER BY run_id ASC
+            """
+        )
+        tel_rows = cur.fetchall()
+        seen_runs = {r["run_id"] for r in tel_rows}
+
+        cur.execute(
+            """
+            SELECT run_id, MIN(recorded_at) AS recorded_at,
+                   COUNT(*) AS total,
+                   SUM(CASE WHEN operational_status = 'active' THEN 1 ELSE 0 END) AS active,
+                   SUM(CASE WHEN operational_status = 'taken_down' THEN 1 ELSE 0 END) AS taken_down,
+                   SUM(CASE WHEN operational_status = 'seized' THEN 1 ELSE 0 END) AS seized
+            FROM lead_status_history
+            GROUP BY run_id
+            ORDER BY run_id ASC
+            """
+        )
+        hist_rows = [r for r in cur.fetchall() if r["run_id"] not in seen_runs]
+        combined_runs = sorted([dict(r) for r in tel_rows] + [dict(r) for r in hist_rows], key=lambda x: x["run_id"])
+    else:
+        cur.execute(
+            """
+            SELECT h.run_id, MIN(h.recorded_at) AS recorded_at,
+                   COUNT(*) AS total,
+                   SUM(CASE WHEN h.operational_status = 'active' THEN 1 ELSE 0 END) AS active,
+                   SUM(CASE WHEN h.operational_status = 'taken_down' THEN 1 ELSE 0 END) AS taken_down,
+                   SUM(CASE WHEN h.operational_status = 'seized' THEN 1 ELSE 0 END) AS seized
+            FROM lead_status_history h
+            JOIN leads l ON h.onion = l.onion
+            WHERE l.origin = ?
+            GROUP BY h.run_id
+            ORDER BY h.run_id ASC
+            """,
+            (origin_filter,),
+        )
+        combined_runs = [dict(r) for r in cur.fetchall()]
 
     timeline: list[dict[str, Any]] = []
-    if run_rows:
-        first_dt = _parse_iso(run_rows[0]["recorded_at"])
-        for r in run_rows:
+    if combined_runs:
+        first_dt = _parse_iso(combined_runs[0]["recorded_at"])
+        for r in combined_runs:
             dt = _parse_iso(r["recorded_at"])
             day_num = max(0, (dt.date() - first_dt.date()).days)
             tot = r["total"] or 0
@@ -252,13 +471,29 @@ def compute_volatility_metrics(conn: sqlite3.Connection) -> dict[str, Any]:
                 "seized_pct": pct(sz, tot),
             })
 
-    # Run-over-run delta (Previous Run vs Latest Run)
+    # Run-over-run delta (Previous Run vs Latest Run from active lead_status_history)
+    if origin_filter is None:
+        cur.execute("SELECT DISTINCT run_id, MIN(recorded_at) AS recorded_at FROM lead_status_history GROUP BY run_id ORDER BY run_id ASC")
+    else:
+        cur.execute(
+            """
+            SELECT DISTINCT h.run_id, MIN(h.recorded_at) AS recorded_at
+            FROM lead_status_history h
+            JOIN leads l ON h.onion = l.onion
+            WHERE l.origin = ?
+            GROUP BY h.run_id
+            ORDER BY h.run_id ASC
+            """,
+            (origin_filter,),
+        )
+    hist_run_rows = cur.fetchall()
+
     run_delta: dict[str, Any] = {
-        "has_comparison": len(run_rows) >= 2,
+        "has_comparison": len(hist_run_rows) >= 2,
         "prev_run_id": None,
-        "curr_run_id": run_rows[-1]["run_id"] if run_rows else None,
+        "curr_run_id": hist_run_rows[-1]["run_id"] if hist_run_rows else None,
         "prev_time": None,
-        "curr_time": run_rows[-1]["recorded_at"] if run_rows else None,
+        "curr_time": hist_run_rows[-1]["recorded_at"] if hist_run_rows else None,
         "prev_active_count": 0,
         "still_active_count": 0,
         "still_active_pct": 0.0,
@@ -270,25 +505,25 @@ def compute_volatility_metrics(conn: sqlite3.Connection) -> dict[str, Any]:
         "last_run_links": [],
     }
 
-    if len(run_rows) >= 2:
-        prev_run_id = run_rows[-2]["run_id"]
-        curr_run_id = run_rows[-1]["run_id"]
+    if len(hist_run_rows) >= 2:
+        prev_run_id = hist_run_rows[-2]["run_id"]
+        curr_run_id = hist_run_rows[-1]["run_id"]
         run_delta["prev_run_id"] = prev_run_id
         run_delta["curr_run_id"] = curr_run_id
-        run_delta["prev_time"] = run_rows[-2]["recorded_at"]
-        run_delta["curr_time"] = run_rows[-1]["recorded_at"]
+        run_delta["prev_time"] = hist_run_rows[-2]["recorded_at"]
+        run_delta["curr_time"] = hist_run_rows[-1]["recorded_at"]
 
         cur.execute(
             "SELECT onion, operational_status FROM lead_status_history WHERE run_id = ?",
             (prev_run_id,),
         )
-        prev_map = {r["onion"]: r["operational_status"] for r in cur.fetchall()}
+        prev_map = {r["onion"]: r["operational_status"] for r in cur.fetchall() if r["onion"] in lead_meta}
 
         cur.execute(
             "SELECT onion, operational_status FROM lead_status_history WHERE run_id = ?",
             (curr_run_id,),
         )
-        curr_map = {r["onion"]: r["operational_status"] for r in cur.fetchall()}
+        curr_map = {r["onion"]: r["operational_status"] for r in cur.fetchall() if r["onion"] in lead_meta}
 
         prev_active = [o for o, st in prev_map.items() if st == "active"]
         still_active = [o for o in prev_active if curr_map.get(o) == "active"]
@@ -323,7 +558,6 @@ def compute_volatility_metrics(conn: sqlite3.Connection) -> dict[str, Any]:
                 "change_label": change_label,
             })
 
-        # Sort links: changed ones first, then by score DESC
         last_run_links.sort(key=lambda x: (x["change_label"] == "Unchanged", -x["score"], x["onion"]))
 
         newly_discovered = [o for o in curr_map if o not in prev_map]
@@ -359,9 +593,26 @@ def compute_volatility_metrics(conn: sqlite3.Connection) -> dict[str, Any]:
             "down_pct": pct(b_down + b_seized, b_tot),
         })
 
+    # Live TTL & anonymous purge telemetry stats
+    cur.execute("SELECT COUNT(*) FROM leads WHERE origin = 'live'")
+    live_leads_active = int(cur.fetchone()[0])
+    cur.execute("SELECT COUNT(*) FROM documents WHERE origin = 'live'")
+    live_docs_active = int(cur.fetchone()[0])
+    cur.execute("SELECT value FROM app_meta WHERE key = 'total_purged_live_leads'")
+    purged_leads_total = int((cur.fetchone() or ["0"])[0])
+    cur.execute("SELECT value FROM app_meta WHERE key = 'total_purged_live_docs'")
+    purged_docs_total = int((cur.fetchone() or ["0"])[0])
+
     return {
         "current_summary": current_summary,
         "timeline": timeline,
         "run_delta": run_delta,
         "band_decay": band_decay,
+        "ttl_stats": {
+            "ttl_hours": LIVE_DATA_TTL_HOURS,
+            "live_leads_active": live_leads_active,
+            "live_docs_active": live_docs_active,
+            "purged_leads_total": purged_leads_total,
+            "purged_docs_total": purged_docs_total,
+        },
     }

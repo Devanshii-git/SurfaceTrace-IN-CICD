@@ -1,12 +1,18 @@
 """Unit tests for infrastructure volatility, longitudinal decay, and run-over-run tracking."""
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from st.db import get_conn, init_db
+from st.demo_seed import generate_demo_database
+from st.score import score_all
+from st.stix import generate_stix_bundle
 from st.volatility import (
+    LIVE_DATA_TTL_HOURS,
     compute_volatility_metrics,
     ensure_history_populated,
+    purge_expired_live_data,
     record_status_snapshot,
 )
 from tests.helpers import make_valid_v3
@@ -163,3 +169,174 @@ def test_compute_volatility_metrics_timeline_and_bands(tmp_path: Path):
     assert band_map["High"]["active"] == 1
     assert band_map["High"]["active_pct"] == 50.0
     assert band_map["Low"]["seized"] == 1
+
+
+def test_origin_classification_and_score_all(tmp_path: Path):
+    db_file = tmp_path / "origin_score.db"
+    init_db(db_file)
+    conn = get_conn(db_file)
+    demo_onion = make_valid_v3()
+    live_onion = make_valid_v3()
+    now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    with conn:
+        conn.execute(
+            """
+            INSERT INTO documents (url, title, source, status, text, origin, discovered_at)
+            VALUES (?, 'Demo Report', 'seed', 'extracted', 'terror attack explosives india', 'demo', ?)
+            """,
+            ("https://example.org/demo-doc", now_iso),
+        )
+        demo_doc_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        conn.execute(
+            """
+            INSERT INTO documents (url, title, source, status, text, origin, discovered_at)
+            VALUES (?, 'Live Feed', 'ahmia', 'extracted', 'ied cell recruitment kashmir', 'live', ?)
+            """,
+            ("https://example.org/live-doc", now_iso),
+        )
+        live_doc_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        conn.execute(
+            "INSERT INTO onion_mentions (doc_id, onion, context) VALUES (?, ?, 'india terror threat')",
+            (demo_doc_id, demo_onion),
+        )
+        conn.execute(
+            "INSERT INTO onion_mentions (doc_id, onion, context) VALUES (?, ?, 'ied explosives alert')",
+            (live_doc_id, live_onion),
+        )
+    conn.close()
+
+    score_all(db_path=db_file)
+
+    conn = get_conn(db_file)
+    rows = {r["onion"]: dict(r) for r in conn.execute("SELECT onion, origin FROM leads").fetchall()}
+    conn.close()
+    assert rows[demo_onion]["origin"] == "demo"
+    assert rows[live_onion]["origin"] == "live"
+
+
+def test_purge_expired_live_data_preserves_demo_and_telemetry(tmp_path: Path):
+    db_file = tmp_path / "ttl_purge.db"
+    init_db(db_file)
+    conn = get_conn(db_file)
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    expired_ts = (now - timedelta(hours=LIVE_DATA_TTL_HOURS + 2)).isoformat()
+    fresh_ts = (now - timedelta(minutes=20)).isoformat()
+
+    demo_onion = make_valid_v3()
+    expired_live_onion = make_valid_v3()
+    fresh_live_onion = make_valid_v3()
+
+    with conn:
+        # Demo lead + doc (even if old timestamp, must NEVER be purged)
+        conn.execute(
+            """
+            INSERT INTO documents (url, title, source, status, text, origin, discovered_at)
+            VALUES ('https://example.org/demo-keep', 'Demo Doc', 'seed', 'extracted', 'demo text', 'demo', ?)
+            """,
+            (expired_ts,),
+        )
+        d_demo = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        conn.execute(
+            "INSERT INTO onion_mentions (doc_id, onion, context) VALUES (?, ?, 'demo ctx')",
+            (d_demo, demo_onion),
+        )
+        conn.execute(
+            """
+            INSERT INTO leads (onion, score, band, operational_status, doc_count, source_count, review_status, origin, discovered_at)
+            VALUES (?, 80, 'high', 'active', 1, 1, 'relevant', 'demo', ?)
+            """,
+            (demo_onion, expired_ts),
+        )
+
+        # Expired live lead + doc (>24h old -> must be purged)
+        conn.execute(
+            """
+            INSERT INTO documents (url, title, source, status, text, origin, discovered_at)
+            VALUES ('https://example.org/live-old', 'Old Live Doc', 'ahmia', 'extracted', 'old live', 'live', ?)
+            """,
+            (expired_ts,),
+        )
+        d_old = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        conn.execute(
+            "INSERT INTO onion_mentions (doc_id, onion, context) VALUES (?, ?, 'old live ctx')",
+            (d_old, expired_live_onion),
+        )
+        conn.execute(
+            """
+            INSERT INTO leads (onion, score, band, operational_status, doc_count, source_count, review_status, origin, discovered_at)
+            VALUES (?, 75, 'high', 'taken_down', 1, 1, 'new', 'live', ?)
+            """,
+            (expired_live_onion, expired_ts),
+        )
+
+        # Fresh live lead + doc (within 24h -> must remain)
+        conn.execute(
+            """
+            INSERT INTO documents (url, title, source, status, text, origin, discovered_at)
+            VALUES ('https://example.org/live-new', 'Fresh Live Doc', 'ahmia', 'extracted', 'fresh live', 'live', ?)
+            """,
+            (fresh_ts,),
+        )
+        d_new = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        conn.execute(
+            "INSERT INTO onion_mentions (doc_id, onion, context) VALUES (?, ?, 'fresh live ctx')",
+            (d_new, fresh_live_onion),
+        )
+        conn.execute(
+            """
+            INSERT INTO leads (onion, score, band, operational_status, doc_count, source_count, review_status, origin, discovered_at)
+            VALUES (?, 85, 'high', 'active', 1, 1, 'new', 'live', ?)
+            """,
+            (fresh_live_onion, fresh_ts),
+        )
+
+    # Record snapshot BEFORE purge so historical telemetry captures both live leads
+    record_status_snapshot(conn=conn, recorded_at=fresh_ts, run_id=10)
+    res = purge_expired_live_data(conn=conn, ttl_hours=LIVE_DATA_TTL_HOURS)
+
+    assert res["purged_docs"] == 1
+    assert res["purged_leads"] == 1
+
+    remaining = {r["onion"]: r["origin"] for r in conn.execute("SELECT onion, origin FROM leads").fetchall()}
+    assert demo_onion in remaining
+    assert fresh_live_onion in remaining
+    assert expired_live_onion not in remaining
+
+    # Anonymous telemetry retains pre-purge stats even though raw expired live lead is gone
+    metrics_all = compute_volatility_metrics(conn, origin_filter=None)
+    assert metrics_all["timeline"][-1]["total"] >= 2
+    metrics_live = compute_volatility_metrics(conn, origin_filter="live")
+    assert metrics_live["current_summary"]["total"] == 1
+    assert metrics_live["ttl_stats"]["live_leads_active"] == 1
+    assert metrics_live["ttl_stats"]["purged_leads_total"] == 1
+    assert metrics_live["ttl_stats"]["purged_docs_total"] == 1
+    conn.close()
+
+
+def test_stix_origin_filter_and_demo_seed_idempotent(tmp_path: Path):
+    db_file = tmp_path / "seed_filter.db"
+    result_path = generate_demo_database(db_file)
+    assert result_path == db_file
+
+    # Running a second time with same path must not crash with SameFileError
+    result_path_2 = generate_demo_database(db_file)
+    assert result_path_2 == db_file
+
+    conn = get_conn(db_file)
+    live_onion = make_valid_v3()
+    now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    with conn:
+        conn.execute(
+            """
+            INSERT INTO leads (onion, score, band, operational_status, doc_count, source_count, review_status, origin, discovered_at)
+            VALUES (?, 95, 'high', 'active', 3, 2, 'relevant', 'live', ?)
+            """,
+            (live_onion, now_iso),
+        )
+    conn.close()
+
+    live_bundle = generate_stix_bundle(db_path=db_file, masked=False, min_band="high", origin="live")
+    indicators = [o for o in live_bundle["objects"] if o["type"] == "indicator"]
+    assert len(indicators) == 1
+    assert live_onion in indicators[0]["pattern"]

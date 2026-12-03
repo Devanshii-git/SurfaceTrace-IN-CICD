@@ -136,14 +136,14 @@ def generate_demo_database(target_db_path: Path | str | None = None) -> Path:
                 f"Source metadata: {source_name}. Document index: {doc_id}."
             )
 
-            doc_records.append((doc_id, url, title, source_name, query, dummy_text, "done", None, fetch_time))
+            doc_records.append((doc_id, url, title, source_name, query, dummy_text, "done", None, fetch_time, "demo", fetch_time))
             doc_id += 1
 
     with conn:
         conn.executemany(
             """
-            INSERT INTO documents (id, url, title, source, query, text, status, error, fetched_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO documents (id, url, title, source, query, text, status, error, fetched_at, origin, discovered_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             doc_records,
         )
@@ -188,12 +188,13 @@ def generate_demo_database(target_db_path: Path | str | None = None) -> Path:
         )
 
     # 4. Initialize leads table with base rows
-    lead_rows = [(onion, 0, "low", 0, 0, "new", None, None, None) for onion in all_onions]
+    base_iso = base_time.isoformat()
+    lead_rows = [(onion, 0, "low", 0, 0, "new", None, None, None, "demo", base_iso) for onion in all_onions]
     with conn:
         conn.executemany(
             """
-            INSERT OR IGNORE INTO leads (onion, score, band, doc_count, source_count, review_status, reviewer, note, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT OR IGNORE INTO leads (onion, score, band, doc_count, source_count, review_status, reviewer, note, updated_at, origin, discovered_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             lead_rows,
         )
@@ -302,7 +303,8 @@ def generate_demo_database(target_db_path: Path | str | None = None) -> Path:
     conn.close()
 
     # Sync to st.db so running 'streamlit run app.py' works immediately without custom env vars
-    shutil.copy2(db_path, ST_DB_PATH)
+    if db_path.resolve() != ST_DB_PATH.resolve():
+        shutil.copy2(db_path, ST_DB_PATH)
 
     print(f"✓ Generated demo database at {db_path} ({len(doc_records)} docs, {len(all_onions)} leads)")
     print(f"✓ Synchronized to {ST_DB_PATH}")

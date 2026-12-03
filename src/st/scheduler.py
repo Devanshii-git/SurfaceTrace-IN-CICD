@@ -20,7 +20,11 @@ from st.extract import extract_pending
 from st.fetch import fetch_pending
 from st.score import score_all
 from st.stix import export_stix
-from st.volatility import record_status_snapshot
+from st.volatility import (
+    LIVE_DATA_TTL_HOURS,
+    purge_expired_live_data,
+    record_status_snapshot,
+)
 
 AUTO_FETCH_INTERVAL_SECONDS = 1800  # 30 minutes
 
@@ -157,6 +161,7 @@ def run_fetch_cycle(
     extracted = extract_pending()
     scored = score_all()
     snapshots = record_status_snapshot()
+    purged = purge_expired_live_data(ttl_hours=LIVE_DATA_TTL_HOURS)
 
     if refresh_exports:
         try:
@@ -177,6 +182,8 @@ def run_fetch_cycle(
         "extracted": extracted,
         "scored": scored,
         "snapshots": snapshots,
+        "purged_docs": purged["purged_docs"],
+        "purged_leads": purged["purged_leads"],
         "finished_at": _LAST_REFRESH_AT.isoformat(),
     }
 

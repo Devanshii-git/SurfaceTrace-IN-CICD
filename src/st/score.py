@@ -127,22 +127,37 @@ def score_all(db_path: Path | str | None = None) -> int:
             )
             source_count = cur.fetchone()[0]
 
+            # Determine origin ('live' if any live doc mentions it, else 'demo')
+            cur.execute(
+                """
+                SELECT MAX(CASE WHEN d.origin = 'live' THEN 1 ELSE 0 END)
+                FROM onion_mentions om
+                JOIN documents d ON om.doc_id = d.id
+                WHERE om.onion = ?
+                """,
+                (onion,),
+            )
+            has_live_doc = cur.fetchone()[0]
+            lead_origin = "live" if has_live_doc else "demo"
+
             score = score_lead(contexts, doc_count, source_count, keywords)
             band = determine_band(score)
             now_utc = datetime.now(timezone.utc).isoformat()
 
             conn.execute(
                 """
-                INSERT INTO leads (onion, score, band, doc_count, source_count, review_status, updated_at)
-                VALUES (?, ?, ?, ?, ?, 'new', ?)
+                INSERT INTO leads (onion, score, band, doc_count, source_count, review_status, updated_at, origin, discovered_at)
+                VALUES (?, ?, ?, ?, ?, 'new', ?, ?, ?)
                 ON CONFLICT (onion) DO UPDATE SET
                   score = excluded.score,
                   band = excluded.band,
                   doc_count = excluded.doc_count,
                   source_count = excluded.source_count,
-                  updated_at = excluded.updated_at
+                  updated_at = excluded.updated_at,
+                  origin = CASE WHEN leads.origin = 'live' OR excluded.origin = 'live' THEN 'live' ELSE leads.origin END,
+                  discovered_at = COALESCE(leads.discovered_at, excluded.discovered_at)
                 """,
-                (onion, score, band, doc_count, source_count, now_utc),
+                (onion, score, band, doc_count, source_count, now_utc, lead_origin, now_utc),
             )
             total_leads += 1
 

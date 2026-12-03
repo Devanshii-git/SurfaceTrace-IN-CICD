@@ -215,7 +215,7 @@ def monitor_cmd(
     updates the database, and flags new high-priority threat leads with terminal alerts.
     """
     from st.scheduler import set_scheduler_meta
-    from st.volatility import record_status_snapshot
+    from st.volatility import LIVE_DATA_TTL_HOURS, purge_expired_live_data, record_status_snapshot
 
     init_db()
     typer.echo("=" * 65)
@@ -253,8 +253,14 @@ def monitor_cmd(
             cur.execute("SELECT onion, score, band, source_count, operational_status FROM leads")
             after_leads = {r[0]: {"score": r[1], "band": r[2], "source_count": r[3], "op_status": r[4]} for r in cur.fetchall()}
             recorded_cnt = record_status_snapshot(conn=conn)
+            purged = purge_expired_live_data(conn=conn, ttl_hours=LIVE_DATA_TTL_HOURS)
             conn.close()
             typer.echo(f"📸 Status snapshot recorded for {recorded_cnt} leads.")
+            if purged["purged_leads"] or purged["purged_docs"]:
+                typer.echo(
+                    f"🧹 24h TTL Purge: removed {purged['purged_docs']} live doc(s) & "
+                    f"{purged['purged_leads']} live lead(s) (telemetry preserved)."
+                )
 
             # Refresh exported threat intelligence feeds after each cycle
             try:
@@ -355,5 +361,20 @@ def seed_demo_cmd() -> None:
     typer.echo("Generating realistic demo dataset per blueprint specifications...")
     generate_demo_database()
     typer.echo("✓ Demo dataset ready for Streamlit dashboard and evaluation.")
+
+
+@app.command("purge")
+def purge_cmd(
+    hours: int = typer.Option(24, "--hours", "-h", help="Delete live raw records older than N hours (default: 24)"),
+) -> None:
+    """Purge expired live-fetched raw documents/leads while preserving anonymous Page 5 telemetry."""
+    from st.volatility import purge_expired_live_data
+
+    init_db()
+    res = purge_expired_live_data(ttl_hours=hours)
+    typer.echo(
+        f"✓ Purged {res['purged_docs']} live doc(s) and {res['purged_leads']} live lead(s) "
+        f"older than {hours}h (anonymous telemetry preserved)."
+    )
 
 

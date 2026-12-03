@@ -30,6 +30,7 @@ def generate_stix_bundle(
     db_path: Path | str | None = None,
     masked: bool = True,
     min_band: str = "high",
+    origin: str | None = None,
 ) -> dict[str, Any]:
     """Generate a STIX 2.1 Bundle containing indicators, infrastructure, and relationships.
 
@@ -37,6 +38,7 @@ def generate_stix_bundle(
         db_path: Path to SQLite database (defaults to DATABASE_PATH or default st.db).
         masked: Whether to mask .onion domains (first 8 chars + ...).
         min_band: Minimum band to export ('all', 'high', 'medium', 'low').
+        origin: Optional origin filter ('demo' or 'live').
 
     Returns:
         A valid STIX 2.1 Bundle dictionary.
@@ -48,15 +50,16 @@ def generate_stix_bundle(
         SELECT onion, score, band, operational_status, doc_count, source_count,
                review_status, reviewer, note, updated_at
         FROM leads
+        WHERE (? IS NULL OR origin = ?)
     """
-    params: list[Any] = []
+    params: list[Any] = [origin, origin]
 
     band_order = {"high": ["high"], "medium": ["high", "medium"], "low": ["high", "medium", "low"], "all": None}
     allowed_bands = band_order.get(min_band.lower(), ["high"])
 
     if allowed_bands is not None:
         placeholders = ",".join("?" for _ in allowed_bands)
-        query += f" WHERE band IN ({placeholders})"
+        query += f" AND band IN ({placeholders})"
         params.extend(allowed_bands)
 
     query += " ORDER BY score DESC"
