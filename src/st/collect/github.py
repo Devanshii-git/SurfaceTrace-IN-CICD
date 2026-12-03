@@ -19,14 +19,15 @@ def search(query: str, max_results: int = 10) -> list[dict]:
     if not query:
         return hits
 
+    github_token = os.environ.get("GITHUB_TOKEN") or GITHUB_TOKEN
     url = "https://api.github.com/search/repositories"
     params = {"q": query, "per_page": min(max_results, 30)}
     headers = {
         "User-Agent": USER_AGENT,
         "Accept": "application/vnd.github.v3+json",
     }
-    if GITHUB_TOKEN:
-        headers["Authorization"] = f"token {GITHUB_TOKEN}"
+    if github_token:
+        headers["Authorization"] = f"token {github_token}"
 
     try:
         resp = requests.get(url, params=params, headers=headers, timeout=15)

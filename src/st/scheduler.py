@@ -148,7 +148,18 @@ def run_fetch_cycle(
         for src_name, search_fn in active_collectors.items():
             if src_name == "seed":
                 continue
-            for query in queries[:10]:
+            has_creds = (
+                (src_name == "github" and bool(os.environ.get("GITHUB_TOKEN")))
+                or (
+                    src_name == "web_search"
+                    and (
+                        (bool(os.environ.get("SEARCH_API_KEY")) and bool(os.environ.get("SEARCH_ENGINE_ID")))
+                        or bool(os.environ.get("SEARXNG_BASE_URL"))
+                    )
+                )
+            )
+            run_queries = queries if has_creds else queries[:10]
+            for query in run_queries:
                 try:
                     collected += save_hits(search_fn(query, max_results=10))
                 except Exception:

@@ -21,13 +21,17 @@ def search(query: str, max_results: int = 10) -> list[dict]:
     if not query:
         return hits
 
+    search_api_key = os.environ.get("SEARCH_API_KEY") or SEARCH_API_KEY
+    search_engine_id = os.environ.get("SEARCH_ENGINE_ID") or SEARCH_ENGINE_ID
+    searxng_url = os.environ.get("SEARXNG_BASE_URL") or SEARXNG_URL
+
     # 1. Try Google Programmable Search if credentials provided
-    if SEARCH_API_KEY and SEARCH_ENGINE_ID:
+    if search_api_key and search_engine_id:
         try:
             url = "https://www.googleapis.com/customsearch/v1"
             params = {
-                "key": SEARCH_API_KEY,
-                "cx": SEARCH_ENGINE_ID,
+                "key": search_api_key,
+                "cx": search_engine_id,
                 "q": query,
                 "num": min(max_results, 10),
             }
@@ -49,7 +53,7 @@ def search(query: str, max_results: int = 10) -> list[dict]:
 
     # 2. Try SearXNG if available
     try:
-        url = f"{SEARXNG_URL}/search"
+        url = f"{searxng_url.rstrip('/')}/search"
         params = {"q": query, "format": "json"}
         resp = requests.get(url, params=params, timeout=2)
         if resp.status_code == 200:
