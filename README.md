@@ -255,6 +255,12 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
+> [!TIP]
+> **Optional Environment Variables for Expanded Live Discovery (24h Window):**
+> * `GITHUB_TOKEN` — Authenticates GitHub REST API searches across threat-intel repositories without unauthenticated rate limits.
+> * `SEARCH_API_KEY` & `SEARCH_ENGINE_ID` — Enables Google Programmable Search JSON results in `web_search` (`src/st/collect/web_search.py`).
+> * `SEARXNG_BASE_URL` — Enables self-hosted SearXNG JSON metasearch (defaults to `http://localhost:8080`).
+
 ---
 
 ### 🚀 The Single Unified Command: Run the Whole Project (End-to-End)

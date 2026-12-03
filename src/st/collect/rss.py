@@ -18,11 +18,18 @@ DEFAULT_FEEDS = [
 ]
 
 
+_RSS_STOPWORDS = {"in", "on", "of", "to", "at", "by", "for", "and", "or", "the", "with", "from"}
+
+
 def search(query: str, max_results: int = 10) -> list[dict]:
     """Fetch RSS feeds and return items matching query terms."""
     hits: list[dict] = []
     headers = {"User-Agent": USER_AGENT}
-    query_terms = [t.strip().lower() for t in query.replace('"', "").split() if t.strip()]
+    query_terms = [
+        t.strip().lower()
+        for t in query.replace('"', "").split()
+        if len(t.strip()) >= 3 and t.strip().lower() not in _RSS_STOPWORDS
+    ]
 
     for feed_url in DEFAULT_FEEDS:
         try:

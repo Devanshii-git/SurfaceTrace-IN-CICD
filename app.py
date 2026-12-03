@@ -1013,6 +1013,53 @@ if page == "1. Overview":
         else:
             st.info("No documents collected yet.")
 
+    # Recent Live Fetched Documents (24h Window)
+    st.markdown("---")
+    st.subheader("🛰️ Recent Live Clearnet Documents (24h Window)")
+    st.caption(
+        "Live surface-web pages queued or fetched during recent surveillance cycles and human-in-the-loop "
+        "imports (retained up to 24h even when 0 valid .onion addresses are present)."
+    )
+    cur.execute(
+        """
+        SELECT source, status, COALESCE(title, '') AS title, url,
+               COALESCE(error, '') AS error,
+               COALESCE(discovered_at, fetched_at, '') AS discovered_at
+        FROM documents
+        WHERE origin = 'live'
+        ORDER BY id DESC
+        LIMIT 100
+        """
+    )
+    live_doc_rows = cur.fetchall()
+    if live_doc_rows:
+        df_live_docs = pd.DataFrame(
+            [
+                {
+                    "Source": r["source"],
+                    "Fetch Status": r["status"].upper(),
+                    "Title": (r["title"] or "Untitled")[:70],
+                    "URL": r["url"],
+                    "Note / Error": (r["error"] or "OK")[:60] if r["error"] else ("Queued" if r["status"] == "new" else "OK"),
+                    "Discovered (UTC)": (r["discovered_at"] or "")[:19].replace("T", " "),
+                }
+                for r in live_doc_rows
+            ]
+        )
+        done_live = sum(1 for r in live_doc_rows if r["status"] == "done")
+        new_live = sum(1 for r in live_doc_rows if r["status"] == "new")
+        fail_live = sum(1 for r in live_doc_rows if r["status"] in ("failed", "blocked"))
+        st.caption(
+            f"Showing **{len(live_doc_rows)}** recent live document(s): "
+            f"**{done_live}** Fetched (`DONE`) · **{new_live}** Queued (`NEW`) · **{fail_live}** Rejected (`FAILED`/`BLOCKED`)"
+        )
+        st.dataframe(df_live_docs, use_container_width=True, height=260)
+    else:
+        st.info(
+            "No live documents in the 24-hour window yet. Live clearnet items appear here as cycles complete "
+            "(optional API keys: `GITHUB_TOKEN`, `SEARCH_API_KEY` + `SEARCH_ENGINE_ID`, or `SEARXNG_BASE_URL`)."
+        )
+
     # Threat Intelligence Feeds Export
     st.markdown("---")
     st.subheader("📦 Threat Intelligence Data Feeds")
