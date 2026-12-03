@@ -167,7 +167,7 @@ def score_all(db_path: Path | str | None = None) -> int:
         raise
     finally:
         conn.close()
-        log_run("score", items=total_leads, error=error_msg, started_at=started_at)
+        log_run("score", items=total_leads, error=error_msg, started_at=started_at, db_path=db_path)
 
     return total_leads
 

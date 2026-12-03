@@ -302,12 +302,13 @@ def generate_demo_database(target_db_path: Path | str | None = None) -> Path:
     conn.commit()
     conn.close()
 
-    # Sync to st.db so running 'streamlit run app.py' works immediately without custom env vars
-    if db_path.resolve() != ST_DB_PATH.resolve():
+    # Sync to st.db only when generating the default demo DB so custom test/staging paths never touch data/st.db
+    if target_db_path is None and db_path.resolve() != ST_DB_PATH.resolve():
+        ST_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(db_path, ST_DB_PATH)
+        print(f"✓ Synchronized to {ST_DB_PATH}")
 
     print(f"✓ Generated demo database at {db_path} ({len(doc_records)} docs, {len(all_onions)} leads)")
-    print(f"✓ Synchronized to {ST_DB_PATH}")
     return db_path
 
 
