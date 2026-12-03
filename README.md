@@ -7,7 +7,7 @@
 ### **Automated Surface-Web OSINT Pipeline & Review Dashboard for Dark-Web (`.onion`) Terrorism Footprints Targeting India**
 
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
-[![Tests Passing](https://img.shields.io/badge/Tests-43%2F43%20Passing-2EA44F?style=for-the-badge&logo=pytest&logoColor=white)](tests/)
+[![Tests Passing](https://img.shields.io/badge/Tests-46%2F46%20Passing-2EA44F?style=for-the-badge&logo=pytest&logoColor=white)](tests/)
 [![CI/CD: GitHub Actions](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 [![Security: SAST & DAST](https://img.shields.io/badge/Security-SAST%20%26%20DAST-success?style=for-the-badge&logo=owasp&logoColor=white)](#-cicd-devsecops-integration-sast--dast)
 [![Threat Intel: STIX 2.1](https://img.shields.io/badge/Threat%20Intel-STIX%202.1-0080FF?style=for-the-badge&logo=oasis&logoColor=white)](src/st/stix.py)
@@ -60,7 +60,7 @@ The pipeline architecture decouples data flow across automated stages through an
 │  • 100.0% High Band Precision   │ ◄─── │  • Streamlit 5-page triage UI   │ ◄─── │  • Context Points (max 50)      │
 │  • STIX 2.1 JSON Threat Feeds   │      │  • Cross-Web Knowledge Graph    │      │  • Doc Recurrence (max 25)      │
 │  • 30-Min Auto-Fetch Scheduler  │      │  • Volatility & Decay Tracker   │      │  • Source Diversity (max 25)    │
-│  • 43/43 Automated Pytest Suite │      │  • Live Relevant/Irrelevant/Esc │      │  • Noise Penalty Clamping       │
+│  • 46/46 Automated Pytest Suite │      │  • Live Relevant/Irrelevant/Esc │      │  • Noise Penalty Clamping       │
 └─────────────────────────────────┘      └─────────────────────────────────┘      └─────────────────────────────────┘
 ```
 
@@ -83,7 +83,7 @@ flowchart TD
         S3["🔐 Stage 3: Cryptographic Gate<br/>• Text Defanging (xyz[.]onion)<br/>• Ed25519 PubKey Extraction<br/>• SHA3-256 Checksum Validation<br/>• 300-char Context Snippet"]:::extract
         S4["🎯 Stage 4: Threat Scoring Engine<br/>• Context Keyword Points (≤ 50)<br/>• Document Recurrence (≤ 25)<br/>• Source Diversity (≤ 25)<br/>• Operational Status Tagging"]:::score
         S5["🖥️ Stage 5: Analyst Review & Graph<br/>• Streamlit 5-Page Interface<br/>• Interactive Network Graph<br/>• Volatility & Decay Tracker<br/>• STIX 2.1 Threat Intel Feeds"]:::review
-        S6["⚙️ Stage 6: DevSecOps & Surveillance<br/>• High Band Precision: 100.0%<br/>• 24/7 Monitor Daemon (30-min loop)<br/>• 43/43 Automated Test Suite<br/>• Docker Multi-Stage Build"]:::eval
+        S6["⚙️ Stage 6: DevSecOps & Surveillance<br/>• High Band Precision: 100.0%<br/>• 24/7 Monitor Daemon (30-min loop)<br/>• 46/46 Automated Test Suite<br/>• Docker Multi-Stage Build"]:::eval
     end
 
     DB[("💾 SQLite WAL Database<br/>(data/st.db)<br/>Single-Writer / Multi-Reader Concurrency")]:::db
@@ -111,7 +111,7 @@ To ensure enterprise-grade security and supply-chain integrity, the GitHub Actio
 ├────────────────────────────────────────────────────────────────────────────────────────┤
 │  JOB 1: 🧪 UNIT & INTEGRATION TESTING                                                  │
 │  • Ruff Lint & Formatting Check: 0 errors across src/, tests/, app.py, cli.py, scripts │
-│  • Pytest Test Suite: 43 / 43 passing in ~2.4s (Ed25519, STIX, 30m scheduler, volatility)│
+│  • Pytest Test Suite: 46 / 46 passing in ~2.5s (Ed25519, STIX, 30m scheduler, volatility)│
 ├────────────────────────────────────────────────────────────────────────────────────────┤
 │  JOB 2: 🛡️ STATIC APPLICATION SECURITY TESTING (SAST)                                  │
 │  • Bandit AST Security Scanner: Scans for CWE-89 (SQLi), CWE-78 (Command Injection),   │
@@ -263,7 +263,7 @@ To run the entire system — automated tests, SAST security scan, DAST dynamic w
 python run.py
 ```
 This automated master runner executes the complete end-to-end platform:
-1. **[1/7] 🧪 Automated Tests:** Runs all 43 Pytest tests to verify cryptographic math, 30-min auto-fetching, volatility analytics, 24h TTL purge telemetry, and database integrity.
+1. **[1/7] 🧪 Automated Tests:** Runs all 46 Pytest tests to verify cryptographic math, 30-min auto-fetching, passive clearnet verification, volatility analytics, 24h TTL purge telemetry, and database integrity.
 2. **[2/7] 🛡️ SAST Security Scan:** Runs Bandit static analysis across all source code (confirms 0 vulnerabilities).
 3. **[3/7] 🔍 DAST Dynamic Audit:** Runs live dynamic web injection & fuzzing audit (tests SQLi, XSS, Path Traversal, Verb Tampering, and DoS boundaries).
 4. **[4/7] ⚙️ Database Synchronization:** Initializes SQLite in WAL mode (automatically seeds 105 verified leads, 320 documents, and status history if empty).
@@ -311,6 +311,9 @@ python cli.py monitor --source seed --max-cycles 1 --interval 0
 
 # Purge expired live raw data older than 24h while retaining anonymous Page 5 telemetry
 python cli.py purge --hours 24
+
+# Run automated passive clearnet operational status verification (Active / Taken Down / Seized)
+python cli.py verify-status
 ```
 
 ### Step 5: Export Enterprise Threat Intelligence (STIX 2.1 & CSV)
@@ -324,7 +327,7 @@ python cli.py export --path output/leads.csv --mask
 
 ### Step 6: Execute the Full DevSecOps Test & Security Suite
 ```powershell
-# 1. Run all 43 automated unit, integration, volatility, and crypto math tests
+# 1. Run all 46 automated unit, integration, volatility, and crypto math tests
 python -m pytest tests/
 
 # 2. Run static code formatting and lint check (0 errors)

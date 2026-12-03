@@ -151,6 +151,13 @@ def run_all(
     fetch_cmd(limit=limit)
     extract()
     score()
+    from st.verify import verify_operational_status
+
+    ver_res = verify_operational_status(origin_scope="live")
+    typer.echo(
+        f"✓ Passive Verification: checked {ver_res['checked']} live lead(s), "
+        f"updated {ver_res['updated']} status(es)."
+    )
 
     conn = get_conn()
     cur = conn.cursor()
@@ -205,7 +212,7 @@ def export_stix_cmd(
 def monitor_cmd(
     interval: int = typer.Option(1800, "--interval", "-i", help="Interval between surveillance cycles in seconds (default: 1800 / 30 mins)"),
     max_cycles: Optional[int] = typer.Option(None, "--max-cycles", "-c", help="Max cycles to run before exiting (default: infinite)"),
-    limit: int = typer.Option(20, "--limit", help="Max documents to fetch per cycle"),
+    limit: int = typer.Option(80, "--limit", help="Max documents to fetch per cycle"),
     alert_band: str = typer.Option("high", "--alert-band", "-a", help="Trigger alert on new leads in this band: high, medium, low"),
     source: Optional[str] = typer.Option(None, "--source", "-s", help="Specific collector to run: seed, ahmia, github, rss, web_search (default: all)"),
 ) -> None:
@@ -215,6 +222,7 @@ def monitor_cmd(
     updates the database, and flags new high-priority threat leads with terminal alerts.
     """
     from st.scheduler import set_scheduler_meta
+    from st.verify import verify_operational_status
     from st.volatility import LIVE_DATA_TTL_HOURS, purge_expired_live_data, record_status_snapshot
 
     init_db()
@@ -246,6 +254,12 @@ def monitor_cmd(
             fetch_cmd(limit=limit)
             extract()
             score()
+            ver = verify_operational_status(origin_scope="live")
+            if ver["checked"] > 0:
+                typer.echo(
+                    f"🛡️  Passive Verify: checked {ver['checked']} live lead(s) "
+                    f"(Active={ver['active']}, Down={ver['taken_down']}, Seized={ver['seized']}, Updated={ver['updated']})."
+                )
 
             # Snapshot leads after cycle
             conn = get_conn()
@@ -375,6 +389,24 @@ def purge_cmd(
     typer.echo(
         f"✓ Purged {res['purged_docs']} live doc(s) and {res['purged_leads']} live lead(s) "
         f"older than {hours}h (anonymous telemetry preserved)."
+    )
+
+
+@app.command("verify-status")
+def verify_status_cmd(
+    all_leads: bool = typer.Option(False, "--all", help="Verify both demo and live leads (default: live only)"),
+    remote: bool = typer.Option(True, "--remote/--local-only", help="Use configured clearnet APIs when available"),
+) -> None:
+    """Passively verify operational status (Active / Taken Down / Seized) using clearnet cues."""
+    from st.verify import verify_operational_status
+
+    init_db()
+    scope = None if all_leads else "live"
+    res = verify_operational_status(origin_scope=scope, use_remote_apis=remote)
+    typer.echo(
+        f"✓ Verified {res['checked']} lead(s): "
+        f"Active={res['active']}, Taken Down={res['taken_down']}, Seized={res['seized']} "
+        f"({res['updated']} updated)."
     )
 
 

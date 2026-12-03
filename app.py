@@ -31,13 +31,16 @@ import streamlit as st  # noqa: E402
 import streamlit.components.v1 as components  # noqa: E402
 
 from st.db import init_db  # noqa: E402
+from st.extract import clean_text, cut_context, find_onions  # noqa: E402
 from st.graph import build_graph_data, render_interactive_network_html  # noqa: E402
 from st.scheduler import (  # noqa: E402
     AUTO_FETCH_INTERVAL_SECONDS,
     get_scheduler_status,
     start_background_scheduler,
 )
+from st.score import score_all  # noqa: E402
 from st.stix import generate_stix_bundle  # noqa: E402
+from st.verify import verify_operational_status  # noqa: E402
 from st.volatility import (  # noqa: E402
     compute_volatility_metrics,
     ensure_history_populated,
@@ -833,16 +836,41 @@ if page == "1. Overview":
 
     st.markdown("---")
 
-    # Infrastructure Status KPIs (Ahmia Verification)
-    st.subheader("🛡️ Infrastructure Status (Ahmia Passive Verification)")
-    st.caption("Passively verified via Ahmia clearnet indexing — strictly zero-Tor connectivity.")
+    # Infrastructure Status KPIs (Automated Passive Clearnet Verification)
+    st.subheader("🛡️ Infrastructure Status (Automated Passive Clearnet Verification)")
+    st.caption(
+        "Automated clearnet verification via takedown/seizure NLP cues, citing source reachability, "
+        "optional clearnet APIs & indexed baseline — strictly zero-Tor."
+    )
 
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("🟢 Active Threat Sites", f"{active_cnt}", help="Currently active and indexed on Ahmia clearnet")
-    m2.metric("🔴 Taken Down / Offline", f"{down_cnt}", help="Unreachable, offline, or purged from crawl snapshots")
-    m3.metric("⚖️ Law Enforcement Seized", f"{seized_cnt}", help="Confirmed domain seizure by judicial authorities")
+    m1.metric("🟢 Active Threat Sites", f"{active_cnt}", help="Active clearnet footprint with no seizure or takedown signals")
+    m2.metric("🔴 Taken Down / Offline", f"{down_cnt}", help="Detected offline/defunct in clearnet advisories or source checks")
+    m3.metric("⚖️ Law Enforcement Seized", f"{seized_cnt}", help="Confirmed seizure indicators in clearnet advisories")
     active_rate = (active_cnt / max(1, total_leads)) * 100
     m4.metric("Active Availability Rate", f"{active_rate:.1f}%")
+
+    if "verify_alert" in st.session_state:
+        st.success(st.session_state.pop("verify_alert"))
+
+    v_col1, v_col2 = st.columns([2, 5])
+    with v_col1:
+        if st.button("🔄 Run Passive Verification Now", use_container_width=True, key="btn_verify_p1"):
+            v_res = verify_operational_status(conn=conn, origin_scope="live")
+            if v_res["updated"] > 0:
+                record_status_snapshot(conn=conn)
+            if v_res["checked"] == 0:
+                st.session_state["verify_alert"] = (
+                    "ℹ️ Verified 0 live-origin leads in the current 24h window "
+                    "(synthetic benchmark baseline 64 Active / 35 Taken Down / 6 Seized preserved)."
+                )
+            else:
+                st.session_state["verify_alert"] = (
+                    f"✓ Passive Verification checked {v_res['checked']} live lead(s): "
+                    f"🟢 {v_res['active']} Active | 🔴 {v_res['taken_down']} Taken Down | ⚖️ {v_res['seized']} Seized "
+                    f"({v_res['updated']} updated)."
+                )
+            st.rerun()
 
     st.markdown("<br/>", unsafe_allow_html=True)
 
@@ -1030,6 +1058,89 @@ if page == "1. Overview":
 # --- Page 2: Leads Catalog ---
 elif page == "2. Leads":
     st.header("📋 Leads Catalog & Filtering")
+
+    if "import_alert" in st.session_state:
+        st.success(st.session_state.pop("import_alert"))
+
+    with st.expander("🔍 Human-in-the-Loop Ahmia / Analyst Lead Import (24h Live)", expanded=False):
+        st.caption(
+            "Paste clearnet snippets or search results copied from Ahmia (`ahmia.fi`) in your browser. "
+            "Every address is verified via Tor v3 Ed25519 + SHA3-256 checksum math, scored automatically, "
+            "and auto-purged after 24 hours."
+        )
+        imp_col1, imp_col2 = st.columns([3, 2])
+        with imp_col1:
+            imp_url = st.text_input(
+                "Clearnet Reference URL (optional)",
+                value="",
+                placeholder="https://ahmia.fi/search/?q=...",
+                key="ahmia_import_url",
+            )
+        with imp_col2:
+            imp_status_mode = st.selectbox(
+                "Initial Verification Mode",
+                ["auto", "active", "taken_down", "seized"],
+                format_func=lambda s: {
+                    "auto": "🤖 Auto-Verify (Passive NLP)",
+                    "active": "🟢 Active (Online)",
+                    "taken_down": "🔴 Taken Down / Offline",
+                    "seized": "⚖️ Law Enforcement Seized",
+                }.get(s, s),
+                key="ahmia_import_status",
+            )
+        imp_text = st.text_area(
+            "Paste Snippets / Clearnet Text Containing `.onion` Addresses",
+            placeholder="Paste search output or advisory text here (supports defanged [.]onion notation)...",
+            height=110,
+            key="ahmia_import_text",
+        )
+        if st.button("🔐 Verify & Import Live Leads", key="btn_ahmia_import"):
+            cleaned_imp = clean_text(imp_text or "")
+            matches_imp = find_onions(cleaned_imp)
+            if not matches_imp:
+                st.warning("No valid Tor v3 Ed25519 `.onion` addresses were detected in the pasted text.")
+            else:
+                now_imp = datetime.now(timezone.utc).isoformat()
+                ref_url = (imp_url or "").strip() or f"ahmia://analyst-import/{int(datetime.now(timezone.utc).timestamp())}"
+                with conn:
+                    conn.execute(
+                        """
+                        INSERT INTO documents (url, title, source, query, text, status, fetched_at, origin, discovered_at)
+                        VALUES (?, 'Human-in-the-Loop Ahmia Import', 'ahmia', 'analyst_ahmia', ?, 'done', ?, 'live', ?)
+                        ON CONFLICT(url) DO UPDATE SET
+                          text = excluded.text,
+                          status = 'done',
+                          fetched_at = excluded.fetched_at,
+                          origin = 'live',
+                          discovered_at = COALESCE(documents.discovered_at, excluded.discovered_at)
+                        """,
+                        (ref_url, cleaned_imp[:20000], now_imp, now_imp),
+                    )
+                    imp_doc_id = conn.execute("SELECT id FROM documents WHERE url = ?", (ref_url,)).fetchone()["id"]
+                    unique_imported: set[str] = set()
+                    for addr, start, end in matches_imp:
+                        ctx = cut_context(cleaned_imp, start, end, window=150)
+                        conn.execute(
+                            "INSERT OR IGNORE INTO onion_mentions (onion, doc_id, context) VALUES (?, ?, ?)",
+                            (addr, imp_doc_id, ctx),
+                        )
+                        unique_imported.add(addr)
+                score_all(db_path=get_db_path())
+                if imp_status_mode == "auto":
+                    verify_operational_status(conn=conn, origin_scope="live", use_remote_apis=False)
+                else:
+                    with conn:
+                        for addr in unique_imported:
+                            conn.execute(
+                                "UPDATE leads SET operational_status = ?, updated_at = ? WHERE onion = ?",
+                                (imp_status_mode, now_imp, addr),
+                            )
+                record_status_snapshot(conn=conn, recorded_at=now_imp)
+                st.session_state["import_alert"] = (
+                    f"✅ Cryptographically verified & imported **{len(unique_imported)}** live Tor v3 lead(s) "
+                    f"under `ahmia` (24h ephemeral TTL + Page 5 telemetry recorded)."
+                )
+                st.rerun()
 
     # Filter controls
     f_col1, f_col2, f_col3, f_col4 = st.columns([2, 2, 2, 3])
@@ -1270,6 +1381,8 @@ elif page == "3. Lead Detail":
             now_iso = datetime.now(timezone.utc).isoformat()
             typed_note = st.session_state.get(note_key, lead["note"] or "")
             status_changed = selected_op_status != current_op
+            if status_changed and "[manual-status]" not in typed_note:
+                typed_note = f"{typed_note.strip()} [manual-status]".strip()
             with conn:
                 conn.execute(
                     """

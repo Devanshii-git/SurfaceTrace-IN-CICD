@@ -20,6 +20,7 @@ from st.extract import extract_pending
 from st.fetch import fetch_pending
 from st.score import score_all
 from st.stix import export_stix
+from st.verify import verify_operational_status
 from st.volatility import (
     LIVE_DATA_TTL_HOURS,
     purge_expired_live_data,
@@ -117,7 +118,7 @@ def _parse_iso_dt(ts: str | None) -> datetime | None:
 
 def run_fetch_cycle(
     source: str | None = None,
-    limit: int = 50,
+    limit: int = 80,
     queries_file: Path | str | None = None,
     refresh_exports: bool = True,
 ) -> dict[str, Any]:
@@ -160,6 +161,7 @@ def run_fetch_cycle(
     fetched = fetch_pending(limit=limit)
     extracted = extract_pending()
     scored = score_all()
+    verified = verify_operational_status(origin_scope="live")
     snapshots = record_status_snapshot()
     purged = purge_expired_live_data(ttl_hours=LIVE_DATA_TTL_HOURS)
 
@@ -181,6 +183,7 @@ def run_fetch_cycle(
         "fetched": fetched,
         "extracted": extracted,
         "scored": scored,
+        "verified": verified["updated"],
         "snapshots": snapshots,
         "purged_docs": purged["purged_docs"],
         "purged_leads": purged["purged_leads"],
@@ -283,7 +286,7 @@ def _scheduler_loop(interval: int, limit: int) -> None:
 
 def start_background_scheduler(
     interval: int = AUTO_FETCH_INTERVAL_SECONDS,
-    limit: int = 50,
+    limit: int = 80,
 ) -> threading.Thread | None:
     """Start a singleton daemon thread to automatically fetch new links every 30 mins.
 
