@@ -404,5 +404,5 @@ In addition to academic research papers, the pipeline architecture strictly comp
 
 ---
 
-## 📄 License
-This project is developed for educational, academic, and defense research purposes under ethical open-source guidelines. All reconnaissance is passive and surface-web exclusive.
+## ©️ Copyright & Notice
+Copyright filed — **All Rights Reserved**. Developed for authorized educational, academic, and defense research purposes. All reconnaissance is strictly passive and surface-web exclusive.
